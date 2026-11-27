@@ -4,7 +4,7 @@
 
 核心特点：所有 apt 操作都在隔离的 `Dir` 里进行，**不会修改本机的 `/etc/apt`、`/var/lib/dpkg`、`/var/lib/apt`**。
 
-当前版本：**0.3.10**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
+当前版本：**0.4.0**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
 
 ## apt 到底依赖哪些信息
 
@@ -44,8 +44,8 @@ apt 求解"要装哪些包、下哪些包"时，输入是四类信息：
 不需要 root；以普通用户运行即可。状态目录默认 `~/.local/share/kylinpkg`。
 
 ```bash
-git clone https://github.com/MoHa0-bot/kydesktop-tools.git
-cd kydesktop-tools
+git clone https://github.com/MoHa0-bot/kd-kylinpkg.git
+cd kd-kylinpkg
 ./bin/kylinpkg --version
 ./bin/kylinpkg doctor
 ```
@@ -54,17 +54,17 @@ cd kydesktop-tools
 
 ## 安装 deb（推荐）
 
-从 [Releases](https://github.com/MoHa0-bot/kydesktop-tools/releases) 下载最新 deb 直接安装：
+从 [Releases](https://github.com/MoHa0-bot/kd-kylinpkg/releases) 下载最新 deb 直接安装：
 
 ```bash
-sudo dpkg -i ./kylinpkg_0.3.10_all.deb
+sudo dpkg -i ./kylinpkg_0.4.0_all.deb
 ```
 
 也可以在源码目录自行构建（产物在 `dist/`，不进版本库）：
 
 ```bash
 ./packaging/build-deb.sh
-sudo dpkg -i ./kylinpkg_0.3.10_all.deb
+sudo dpkg -i ./kylinpkg_0.4.0_all.deb
 ```
 
 安装后的路径：
@@ -150,6 +150,33 @@ scp user@target:/tmp/kylinpkg-bundle-*.tar.gz ./
 - 收集包可能包含私有源地址/凭据，脚本会把文件权限设为 600，请妥善保管；用 `sudo` 运行时脚本会把 tar.gz 的属主改回 `SUDO_USER`，方便直接 scp。
 - 跨架构使用：`bundle import ... --profile xxx-arm64 --arch arm64 --no-bind` （原基线是 amd64 时不能绑定到 arm64 profile）。
 - 更多细节见 `collector/README.md`。
+
+### 从 sosreport 导入（没有收集包时的备选来源）
+
+售后/运维场景里拿到的 **sosreport 解包目录**也可以直接导入，同样得到 profile + baseline：
+
+```bash
+# 解包 sosreport（得到 sosreport-<主机>-<日期>-xxx/ 目录）
+tar xf sosreport-xxx.tar.xz
+
+# 查看摘要：主机名、系统版本、架构、已安装包数
+./bin/kylinpkg bundle inspect ./sosreport-yunwei-xxx/
+
+# 一键导入（与收集包同一入口，目录会被自动识别为 sosreport）
+./bin/kylinpkg bundle import ./sosreport-yunwei-xxx/ --profile sos-yunwei
+
+# 只要 baseline 时也可以单独导入
+./bin/kylinpkg baseline import my-baseline --from-sosreport ./sosreport-yunwei-xxx/
+```
+
+GUI 里点 **“导入其他主机配置” → “选择目录”**，选中 sosreport 解包目录即可，其余设置与收集包一致。
+
+与收集包的差异（导入时会以警告形式提示）：
+
+- sosreport **不采集 `/var/lib/dpkg/status`**，baseline 由 `sos_commands/dpkg/dpkg_-l` 重建：只含 `Package/Status/Version/Architecture/Description` 字段，**没有 Depends 等依赖字段**。增量补包按「已安装包名 + 版本」判断，本地源实测已安装依赖会被正确跳过；但已安装包依赖损坏等极端场景可能与真机有差异。
+- 只有 `ii`（已安装）状态的包纳入基线；`rc`（残留配置）、`iH`（半安装）等状态跳过并计数提示。
+- sosreport 里的 keyring 可能不全（部分第三方 keyring 未被打包），缺失的 `Signed-By` 会警告并保留原路径，需要时可后续用 `profile` 的 keyring 功能补齐。
+- apt 配置（sources / preferences / trusted.gpg.d）与收集包一致，直接复用 rootfs 导入；`auth.conf` 同样默认不导入。
 
 ## 内置源预设（49 个）
 

@@ -70,3 +70,7 @@ kylinpkg bundle import kylinpkg-bundle-xxx.tar.gz \
 - 默认不收集 `auth.conf`；私有源需要凭据时，收集端加 `--with-auth`，导入端会一并使用。
 - 收集包可能包含私有源地址/凭据，脚本会把输出文件权限设为 600，请妥善保管。
 - `Signed-By` 引用的 keyring 会被复制进包内，导入时改写为 profile 内的路径，保证跨机器可用。
+
+## 备选：sosreport
+
+如果现场只有 sosreport（运维/售后常用），可以不跑本脚本：kylinpkg 0.4.0 起 `bundle import` /「导入其他主机配置」对话框直接支持 sosreport 解包目录。注意 sosreport 不含完整 dpkg status，baseline 由 `dpkg -l` 重建（无依赖字段），详见主 README「从 sosreport 导入」一节。

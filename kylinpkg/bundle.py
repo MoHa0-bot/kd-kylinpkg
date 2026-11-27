@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 mohao
-"""原始主机收集包（kylinpkg-collect 生成）的检查与一键导入。"""
+"""原始主机收集包（kylinpkg-collect 生成）与 sosreport 解包目录的检查与一键导入。"""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from typing import Dict, List, Optional, Sequence
 from . import baseline as baseline_mod
 from . import deb822
 from . import profile as profile_mod
+from . import sosreport as sosreport_mod
 from .arch import detect_system_archs, normalize_arch_set
 from .config import State
 from .util import KylinPkgError, sha256_file, validate_name
@@ -127,8 +128,32 @@ def _bundle_context(extracted: Path) -> Dict[str, object]:
     }
 
 
+def _inspect_sosreport(sos_dir: Path) -> Dict[str, object]:
+    info = sosreport_mod.inspect_sosreport(sos_dir)
+    return {
+        "kind": "sosreport",
+        "archive": info["path"],
+        "bundle": {
+            "hostname": info.get("hostname") or "",
+            "os_name": info.get("os_name") or "",
+            "os_version": info.get("os_version") or "",
+        },
+        "architectures": list(info.get("architectures") or []),
+        "baseline": {
+            "installed_count": info.get("installed_count", 0),
+            "package_count": info.get("installed_count", 0),
+            "architectures": list(info.get("architectures") or []),
+        },
+        "sources": None,
+        "warnings": ["baseline 将由 dpkg -l 重建，不含依赖字段"]
+        + list(info.get("warnings") or []),
+    }
+
+
 def inspect_bundle(archive: Path) -> Dict[str, object]:
     archive = Path(archive).expanduser()
+    if archive.is_dir():
+        return _inspect_sosreport(archive)
     if not archive.is_file():
         raise KylinPkgError("收集包不存在：%s" % archive)
     with tempfile.TemporaryDirectory(prefix="kylinpkg-bundle-") as tmp:
@@ -168,6 +193,96 @@ def _safe_import_name(value: str, fallback: str) -> str:
     return name[:60]
 
 
+def _import_sosreport(
+    state: State,
+    sos_dir: Path,
+    profile_name: Optional[str],
+    baseline_name: Optional[str],
+    architectures: Optional[Sequence[str]],
+    bind_baseline: bool,
+    force: bool,
+) -> Dict[str, object]:
+    """从 sosreport 解包目录导入 profile + baseline。
+
+    profile 直接按 rootfs 复用 apt 配置导入（缺失 keyring 由
+    materialize_signed_by 警告并跳过）；baseline 由 dpkg -l 重建。
+    """
+    info = sosreport_mod.inspect_sosreport(sos_dir)
+    host = str(info.get("hostname") or "") or sos_dir.name
+    profile_name = validate_name(
+        profile_name or _safe_import_name(host, "sosreport-host"), "profile 名称"
+    )
+    baseline_name = validate_name(
+        baseline_name or _safe_import_name("%s-baseline" % profile_name, "sosreport-baseline"),
+        "baseline 名称",
+    )
+
+    warnings: List[str] = []
+    if architectures:
+        target_archs = normalize_arch_set(architectures)
+    else:
+        archs = [arch for arch in (info.get("architectures") or []) if arch and arch != "all"]
+        if not archs:
+            archs = detect_system_archs()
+            warnings.append("sosreport 中未能识别架构，已使用本机架构")
+        target_archs = normalize_arch_set(archs)
+
+    pdir = state.profile_dir(profile_name)
+    bdir = state.baseline_dir(baseline_name)
+    profile_existed = pdir.exists()
+    baseline_existed = bdir.exists()
+    if profile_existed and not force:
+        raise KylinPkgError("profile 已存在：%s（加 --force 覆盖）" % profile_name)
+    if baseline_existed and not force:
+        raise KylinPkgError("baseline 已存在：%s（加 --force 覆盖）" % baseline_name)
+
+    note = "imported from sosreport %s" % sos_dir.name
+    try:
+        bmeta = baseline_mod.import_baseline(
+            state,
+            baseline_name,
+            from_sosreport=sos_dir,
+            note=note,
+            force=force,
+        )
+        pmeta = profile_mod.import_profile(
+            state,
+            profile_name,
+            from_rootfs=sos_dir,
+            architectures=target_archs,
+            baseline=None,
+            note=note,
+            force=force,
+        )
+        warnings.extend(bmeta.get("warnings") or [])
+        warnings.extend(pmeta.get("warnings") or [])
+        bound = False
+        if bind_baseline:
+            problem = baseline_mod.check_compatible(pmeta, bmeta)
+            if problem:
+                warnings.append(problem + "；已保留 profile 未绑定 baseline")
+            else:
+                profile_mod.bind_baseline(state, profile_name, baseline_name)
+                pmeta = profile_mod.load_profile(state, profile_name)
+                bound = True
+        return {
+            "kind": "sosreport",
+            "profile": profile_name,
+            "baseline": baseline_name,
+            "architectures": list(target_archs),
+            "installed_count": bmeta.get("installed_count", 0),
+            "sources": len(pmeta.get("sources_summary") or []),
+            "bound": bound,
+            "warnings": warnings,
+        }
+    except Exception:
+        if (not profile_existed or force) and pdir.exists():
+            shutil.rmtree(str(pdir), ignore_errors=True)
+        if (not baseline_existed or force) and bdir.exists():
+            shutil.rmtree(str(bdir), ignore_errors=True)
+        raise
+
+
 def import_bundle(
     state: State,
     archive: Path,
@@ -178,6 +293,10 @@ def import_bundle(
     force: bool = False,
 ) -> Dict[str, object]:
     archive = Path(archive).expanduser()
+    if archive.is_dir():
+        return _import_sosreport(
+            state, archive, profile_name, baseline_name, architectures, bind_baseline, force
+        )
     if not archive.is_file():
         raise KylinPkgError("收集包不存在：%s" % archive)
 
@@ -257,6 +376,7 @@ def import_bundle(
                     pmeta = profile_mod.load_profile(state, profile_name)
                     bound = True
             return {
+                "kind": "bundle",
                 "profile": profile_name,
                 "baseline": baseline_name,
                 "architectures": list(target_archs),

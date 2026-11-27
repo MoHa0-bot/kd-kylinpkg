@@ -864,8 +864,14 @@ class App:
                 return candidate
         return home
 
-    def _pick_dir(self, var: tk.StringVar, title: str) -> None:
-        chosen = filedialog.askdirectory(parent=self.root, title=title)
+    def _pick_dir(
+        self, var: tk.StringVar, title: str, initialdir: Optional[Path] = None
+    ) -> None:
+        """目录选择框默认打开当前用户桌面（与收集包文件选择保持一致）。"""
+        start = str(initialdir) if initialdir is not None else str(self._user_pick_dir())
+        chosen = filedialog.askdirectory(
+            parent=self.root, title=title, initialdir=start
+        )
         if chosen:
             var.set(chosen)
 
@@ -1941,7 +1947,7 @@ class App:
         intro.grid(row=0, column=0, sticky="ew")
         ttk.Label(
             intro,
-            text="先在原始主机上运行收集脚本生成收集包，再在此导入。",
+            text="支持 kylinpkg 收集包（.tar.gz）和 sosreport 解包目录。",
             style="Hint.TLabel",
         ).pack(side="left")
         ttk.Button(
@@ -1959,18 +1965,18 @@ class App:
             ),
         ).pack(side="right", padx=(0, 6))
 
-        # ── 第 1 步：选择收集包 ─────────────────────────────────
-        step1 = ttk.LabelFrame(container, text=" 1 · 选择收集包 ", padding=10)
+        # ── 第 1 步：选择收集包 / sosreport 目录 ────────────────
+        step1 = ttk.LabelFrame(container, text=" 1 · 选择收集包或 sosreport 目录 ", padding=10)
         step1.grid(row=1, column=0, sticky="ew", pady=(12, 0))
         step1.columnconfigure(1, weight=1)
         archive_var = tk.StringVar()
-        ttk.Label(step1, text="收集包文件：").grid(row=0, column=0, sticky="w", pady=4)
+        ttk.Label(step1, text="收集包/目录：").grid(row=0, column=0, sticky="w", pady=4)
         ttk.Entry(step1, textvariable=archive_var).grid(
             row=0, column=1, sticky="ew", padx=4, pady=4
         )
         ttk.Button(
             step1,
-            text="选择",
+            text="选择文件",
             command=lambda: self._pick_file(
                 archive_var,
                 "选择收集包",
@@ -1978,9 +1984,16 @@ class App:
                 initialdir=self._user_pick_dir(),
             ),
         ).grid(row=0, column=2, padx=(4, 0), pady=4)
-        ttk.Label(step1, text="文件选择窗口默认打开当前用户的桌面目录", style="Hint.TLabel").grid(
-            row=1, column=1, sticky="w", padx=4
-        )
+        ttk.Button(
+            step1,
+            text="选择目录",
+            command=lambda: self._pick_dir(archive_var, "选择 sosreport 解包目录"),
+        ).grid(row=0, column=3, padx=(4, 0), pady=4)
+        ttk.Label(
+            step1,
+            text="sosreport 不含完整 dpkg status，baseline 将由 dpkg -l 重建（不含依赖字段）",
+            style="Hint.TLabel",
+        ).grid(row=1, column=1, columnspan=3, sticky="w", padx=4)
 
         # ── 第 2 步：导入设置 ───────────────────────────────────
         step2 = ttk.LabelFrame(container, text=" 2 · 导入设置 ", padding=10)
@@ -2033,7 +2046,7 @@ class App:
         def do_import() -> None:
             archive = archive_var.get().strip()
             if not archive:
-                messagebox.showerror("导入失败", "请选择收集包文件", parent=win)
+                messagebox.showerror("导入失败", "请选择收集包文件或 sosreport 目录", parent=win)
                 return
             self.status_var.set("正在导入其他主机配置")
             self.root.update_idletasks()
@@ -2058,8 +2071,9 @@ class App:
                 self.baseline_tree.selection_set(result["baseline"])
                 self.baseline_var.set(result["baseline"])
             self._append_log(
-                "已导入其他主机配置：profile=%s，baseline=%s（已安装 %s 个包，%s 条源）"
+                "已导入其他主机配置（%s）：profile=%s，baseline=%s（已安装 %s 个包，%s 条源）"
                 % (
+                    "sosreport" if result.get("kind") == "sosreport" else "收集包",
                     result["profile"],
                     result["baseline"],
                     result.get("installed_count", 0),

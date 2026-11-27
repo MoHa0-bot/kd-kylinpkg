@@ -21,8 +21,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/MoHa0-bot/kydesktop-tools"
-Repository = "https://github.com/MoHa0-bot/kydesktop-tools"
+Homepage = "https://github.com/MoHa0-bot/kd-kylinpkg"
+Repository = "https://github.com/MoHa0-bot/kd-kylinpkg"
 
 [project.scripts]
 kylinpkg = "kylinpkg.cli:main"

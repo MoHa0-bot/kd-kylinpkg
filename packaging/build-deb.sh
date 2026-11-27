@@ -86,7 +86,7 @@ Version: ${VERSION}
 Architecture: ${ARCH}
 Maintainer: mohao <mohao@users.noreply.github.com>
 Installed-Size: ${INSTALLED_SIZE}
-Homepage: https://github.com/MoHa0-bot/kydesktop-tools
+Homepage: https://github.com/MoHa0-bot/kd-kylinpkg
 Depends: python3 (>= 3.8), python3-tk, apt, apt-utils, dpkg
 Recommends: ca-certificates, openssh-client
 Section: admin

@@ -1,18 +1,18 @@
 # deb 打包
 
 ```bash
-cd kydesktop-tools   # 仓库根目录
+cd kd-kylinpkg   # 仓库根目录
 ./packaging/build-deb.sh
 ```
 
-输出：`dist/kylinpkg_0.3.10_all.deb`
+输出：`dist/kylinpkg_0.4.0_all.deb`
 
 安装：
 
 ```bash
-sudo apt install ./dist/kylinpkg_0.3.10_all.deb
+sudo apt install ./dist/kylinpkg_0.4.0_all.deb
 # 或
-sudo dpkg -i ./dist/kylinpkg_0.3.10_all.deb
+sudo dpkg -i ./dist/kylinpkg_0.4.0_all.deb
 sudo apt -f install
 ```
 

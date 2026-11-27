@@ -377,6 +377,7 @@ def cmd_baseline_import(args, state: State) -> int:
         from_rootfs=args.from_rootfs,
         empty=args.empty,
         from_builtin=getattr(args, "from_builtin", None),
+        from_sosreport=getattr(args, "from_sosreport", None),
         note=args.note,
         force=args.force,
     )
@@ -848,12 +849,14 @@ def cmd_bundle_inspect(args, state: State) -> int:
         return 0
     meta = info.get("bundle") or {}
     baseline = info.get("baseline") or {}
-    print("收集包：%s" % info.get("archive"))
+    label = "sosreport" if info.get("kind") == "sosreport" else "收集包"
+    print("%s：%s" % (label, info.get("archive")))
     print("  主机：%s" % meta.get("hostname", "-"))
     print("  系统：%s %s" % (meta.get("os_name", "-"), meta.get("os_version", "")))
     print("  架构：%s" % (", ".join(info.get("architectures") or []) or "-"))
     print("  已安装包：%s / 记录 %s" % (baseline.get("installed_count"), baseline.get("package_count")))
-    print("  源：%s 条" % info.get("sources"))
+    if info.get("sources") is not None:
+        print("  源：%s 条" % info.get("sources"))
     _print_warnings(info.get("warnings") or [])
     return 0
 
@@ -868,7 +871,7 @@ def cmd_bundle_import(args, state: State) -> int:
         bind_baseline=not args.no_bind,
         force=args.force,
     )
-    print("已导入收集包")
+    print("已导入 sosreport" if result.get("kind") == "sosreport" else "已导入收集包")
     print("  profile：%s" % result["profile"])
     print("  baseline：%s（已安装 %s 个包）" % (result["baseline"], result.get("installed_count", 0)))
     print("  架构：%s" % ", ".join(result.get("architectures") or []))
@@ -1081,7 +1084,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_base_sub = p_base.add_subparsers(dest="baseline_cmd", required=True)
 
     p_bimp = p_base_sub.add_parser(
-        "import", help="导入 dpkg status（内置/文件/本机/SSH/rootfs/空）"
+        "import", help="导入 dpkg status（内置/文件/本机/SSH/rootfs/sosreport/空）"
     )
     p_bimp.add_argument("name", nargs="?", default="", help="baseline 名称（--builtin 时可省略）")
     p_bimp.add_argument(
@@ -1092,6 +1095,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_bimp.add_argument("--from-system", action="store_true", help="使用本机 /var/lib/dpkg/status")
     p_bimp.add_argument("--from-ssh", metavar="[USER@]HOST", help="读取远端 /var/lib/dpkg/status")
     p_bimp.add_argument("--from-rootfs", type=Path, metavar="DIR", help="读取 rootfs 内的 status")
+    p_bimp.add_argument(
+        "--from-sosreport", type=Path, metavar="DIR",
+        help="从 sosreport 解包目录重建基线（解析 dpkg -l，不含依赖字段）",
+    )
     p_bimp.add_argument("--empty", action="store_true", help="空基线（全量闭包）")
     p_bimp.add_argument("--note", default="")
     p_bimp.add_argument("--force", action="store_true")
@@ -1132,16 +1139,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_brem.add_argument("name")
     p_brem.set_defaults(func=cmd_baseline_remove)
 
-    p_bundle = sub.add_parser("bundle", help="检查/导入原始主机收集包")
+    p_bundle = sub.add_parser("bundle", help="检查/导入原始主机收集包或 sosreport 目录")
     p_bundle_sub = p_bundle.add_subparsers(dest="bundle_cmd", required=True)
 
-    p_binspect = p_bundle_sub.add_parser("inspect", help="查看收集包内容，不导入")
-    p_binspect.add_argument("archive")
+    p_binspect = p_bundle_sub.add_parser("inspect", help="查看收集包/sosreport 内容，不导入")
+    p_binspect.add_argument("archive", help="收集包 .tar.gz 或 sosreport 解包目录")
     p_binspect.add_argument("--json", action="store_true")
     p_binspect.set_defaults(func=cmd_bundle_inspect)
 
-    p_bimport = p_bundle_sub.add_parser("import", help="一键导入收集包中的 profile + baseline")
-    p_bimport.add_argument("archive")
+    p_bimport = p_bundle_sub.add_parser(
+        "import", help="一键导入收集包/sosreport 中的 profile + baseline"
+    )
+    p_bimport.add_argument("archive", help="收集包 .tar.gz 或 sosreport 解包目录")
     p_bimport.add_argument("--profile", help="profile 名称（默认取主机名）")
     p_bimport.add_argument("--baseline", help="baseline 名称（默认 <profile>-baseline）")
     p_bimport.add_argument("--arch", help="覆盖目标架构，例如 arm64 或 amd64,i386")

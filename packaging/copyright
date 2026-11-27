@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: kylinpkg
 Upstream-Contact: mohao <mohao@users.noreply.github.com>
-Source: https://github.com/MoHa0-bot/kydesktop-tools
+Source: https://github.com/MoHa0-bot/kd-kylinpkg
 Comment: 本项目是独立的第三方工具，不是麒麟软件有限公司的官方产品。
  “麒麟”“Kylin”及相关商标归各自权利人所有，本项目仅在描述性意义上使用。
 

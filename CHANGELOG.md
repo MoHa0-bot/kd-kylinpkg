@@ -7,6 +7,20 @@
 
 - 计划中：下载并发/断点续传、图形化 SSH 导入。
 
+## [0.4.0] - 2026-11-27
+
+### 新增：从 sosreport 导入 apt 配置与 dpkg 基线
+
+- **sosreport 解包目录一键导入**：`bundle inspect` / `bundle import` 现在同时接受 sosreport 解包目录（自动识别，需要 `etc/apt` + `sos_commands`），与收集包同一入口得到 profile + baseline。apt 配置（sources / preferences / trusted.gpg.d）复用 rootfs 导入路径；`Signed-By` 缺失的 keyring 沿用现有容错（警告并保留原路径）。
+- **baseline 由 dpkg -l 重建**：新增 `kylinpkg/sosreport.py`，把 `sos_commands/dpkg/dpkg_-l` 中 `ii`（已安装）记录重建为简化 status（Package/Status/Version/Architecture/Description，无 Depends 字段），自动剥离 Multi-Arch `:arch` 后缀、按包/架构去重；`rc`、`iH`（含 `iHR` 错误标志行）等非已安装状态跳过并计数警告。`baseline import` 新增 `--from-sosreport DIR` 单独入口；baseline 元数据 `origin.kind=sosreport`，警告写入 meta。内核列、baseline 查询/查看器等现有能力直接可用（无 linux-generic 元包时回退 linux-image，与收集包一致）。
+- **GUI**：「导入其他主机配置」对话框新增 **“选择目录”** 按钮（sosreport 解包目录），提示文案说明重建限制；导入日志区显示来源类型（收集包 / sosreport）与全部警告。
+- **验证**：`tests/test_sosreport.py` 8 项（识别、dpkg -l 解析含 iHR/多架构/去重/坏行、status 重建回环、inspect、bundle 导入与 --force、缺 dpkg -l 报错），另含**本地 file: 源集成测试**：构造 app Depends libfoo、libfoo 已在重建基线中，增量 resolve 只下载 app（已安装依赖正确跳过），空基线对照下载两者——验证无 Depends 字段的重建基线增量行为正确。真实 sosreport 样例（Kylin V10 SP1 2403，2140 已安装包）端到端导入、内核列与 baseline 查询验证通过。
+- 版本号更新为 0.4.0。
+
+### 修复
+
+- GUI「导入其他主机配置」的 **“选择目录”** 按钮此前未指定默认目录，从 deb 安装启动时（工作目录 `/opt/kylinpkg`）会打开该目录；现在与 **“选择文件”** 一致，默认打开当前用户桌面（麒麟 `~/桌面`、通用 `~/Desktop`，缺失时回退用户主目录）。`gui._pick_dir()` 新增 `initialdir` 参数，`tests/test_gui_smoke.py` 补充两个按钮初始目录的冒烟校验。
+
 ## [0.3.10] - 2026-11-19
 
 ### 新增
@@ -288,27 +302,28 @@
 
 ---
 
-仓库地址：https://github.com/MoHa0-bot/kydesktop-tools
+仓库地址：https://github.com/MoHa0-bot/kd-kylinpkg
 
-[Unreleased]: https://github.com/MoHa0-bot/kydesktop-tools/compare/v0.3.10...HEAD
-[0.3.10]: https://github.com/MoHa0-bot/kydesktop-tools/compare/v0.3.8...v0.3.10
-[0.3.8]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.3.8
-[0.3.7]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.3.7
-[0.3.6]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.3.6
-[0.3.5]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.3.5
-[0.3.4]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.3.4
-[0.3.3]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.3.3
-[0.3.2]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.3.2
-[0.3.1]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.3.1
-[0.3.0]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.3.0
-[0.2.9]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.9
-[0.2.8]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.8
-[0.2.7]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.7
-[0.2.6]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.6
-[0.2.5]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.5
-[0.2.4]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.4
-[0.2.3]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.3
-[0.2.2]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.2
-[0.2.1]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.1
-[0.2.0]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.2.0
-[0.1.0]: https://github.com/MoHa0-bot/kydesktop-tools/releases/tag/v0.1.0
+[Unreleased]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.3.10...v0.4.0
+[0.3.10]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.3.8...v0.3.10
+[0.3.8]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.8
+[0.3.7]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.7
+[0.3.6]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.6
+[0.3.5]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.5
+[0.3.4]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.4
+[0.3.3]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.3
+[0.3.2]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.2
+[0.3.1]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.1
+[0.3.0]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.0
+[0.2.9]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.9
+[0.2.8]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.8
+[0.2.7]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.7
+[0.2.6]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.6
+[0.2.5]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.5
+[0.2.4]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.4
+[0.2.3]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.3
+[0.2.2]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.2
+[0.2.1]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.1
+[0.2.0]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.2.0
+[0.1.0]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.1.0

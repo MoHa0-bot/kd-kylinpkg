@@ -214,6 +214,40 @@ class GuiSmokeTest(unittest.TestCase):
                 app._bundle_import_dialog()
                 root.update()
                 self._assert_no_ellipsis(root)
+
+                # 「选择文件」与「选择目录」都默认打开当前用户桌面
+                captured: dict = {}
+
+                def fake_askopenfilename(**kwargs):
+                    captured["file"] = kwargs
+                    return ""
+
+                def fake_askdirectory(**kwargs):
+                    captured["dir"] = kwargs
+                    return ""
+
+                dialog = next(
+                    child
+                    for child in root.winfo_children()
+                    if isinstance(child, tk.Toplevel)
+                )
+                buttons = [
+                    widget
+                    for widget in self._walk_widgets(dialog)
+                    if isinstance(widget, ttk.Button)
+                ]
+                with unittest.mock.patch.object(
+                    gui_module.filedialog, "askopenfilename", fake_askopenfilename
+                ), unittest.mock.patch.object(
+                    gui_module.filedialog, "askdirectory", fake_askdirectory
+                ):
+                    for label in ("选择文件", "选择目录"):
+                        button = next(b for b in buttons if b.cget("text") == label)
+                        button.invoke()
+                expected_dir = str(app._user_pick_dir())
+                self.assertEqual(captured["file"].get("initialdir"), expected_dir)
+                self.assertEqual(captured["dir"].get("initialdir"), expected_dir)
+
                 close_dialogs()
                 app._preset_dialog()
                 root.update()

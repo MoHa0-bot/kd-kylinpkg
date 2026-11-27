@@ -9,3 +9,5 @@ out/
 
 dist/
 build/
+
+.tmp/

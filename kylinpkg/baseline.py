@@ -165,12 +165,13 @@ def _write_baseline(
     origin_detail: str,
     note: str = "",
     force: bool = False,
+    extra_warnings: Optional[List[str]] = None,
 ) -> Dict[str, object]:
     name = validate_name(name, "baseline 名称")
     if name == RESERVED_EMPTY:
         raise KylinPkgError("baseline 名称 %r 为保留字，请换一个名字" % RESERVED_EMPTY)
 
-    warnings: List[str] = []
+    warnings: List[str] = list(extra_warnings or [])
     summary: Dict[str, object] = {
         "package_count": 0,
         "installed_count": 0,
@@ -244,6 +245,7 @@ def import_baseline(
     from_rootfs: Optional[Path] = None,
     empty: bool = False,
     from_builtin: Optional[str] = None,
+    from_sosreport: Optional[Path] = None,
     note: str = "",
     force: bool = False,
 ) -> Dict[str, object]:
@@ -254,11 +256,31 @@ def import_baseline(
         from_rootfs is not None,
         empty,
         from_builtin is not None,
+        from_sosreport is not None,
     ]
     if sum(1 for item in selectors if item) != 1:
         raise KylinPkgError(
             "请且只指定一种来源：--status-file / --from-system / --from-ssh /"
-            " --from-rootfs / --empty / --builtin"
+            " --from-rootfs / --empty / --builtin / --from-sosreport"
+        )
+    if from_sosreport is not None:
+        from . import sosreport as sosreport_mod
+
+        sos_dir = Path(from_sosreport).expanduser()
+        status_bytes, info = sosreport_mod.status_bytes_from_sosreport(sos_dir)
+        warnings = [
+            "baseline 由 sosreport 的 dpkg -l 重建，不含 Depends 等依赖字段；"
+            "增量补包按已安装包名 + 版本判断"
+        ] + list(info.get("warnings") or [])
+        return _write_baseline(
+            state,
+            name,
+            status_bytes,
+            "sosreport",
+            str(sos_dir.resolve()),
+            note,
+            force,
+            extra_warnings=warnings,
         )
     if empty:
         return _write_baseline(state, name, b"", "empty", "空基线（全量闭包）", note, force)
