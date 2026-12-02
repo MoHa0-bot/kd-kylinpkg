@@ -322,6 +322,88 @@ class GuiSmokeTest(unittest.TestCase):
                 if root is not None:
                     root.destroy()
 
+    def test_profile_editor_copy_and_info(self):
+        """「查看/编辑 apt 源配置」：内容可复制、可改名、可改架构。"""
+        from kylinpkg import profile
+        from kylinpkg.config import State
+        from kylinpkg.gui import App
+        import kylinpkg.gui as gui_module
+
+        with tempfile.TemporaryDirectory(prefix="kylinpkg-gui-test-") as tmp:
+            root_dir = Path(tmp)
+            state = State(root_dir / "state").ensure()
+            repo_dir = root_dir / "repo"
+            repo_dir.mkdir()
+            (repo_dir / "dummy.deb").write_bytes(b"x")
+            sources = root_dir / "sources.list"
+            sources.write_text(
+                "deb [trusted=yes] file:%s ./\n" % repo_dir, encoding="utf-8"
+            )
+            profile.import_profile(
+                state, "p1", sources_files=[sources], architectures=["amd64"]
+            )
+            keyring = state.profile_dir("p1") / "keyrings" / "trusted.gpg.d" / "fake.gpg"
+            keyring.parent.mkdir(parents=True, exist_ok=True)
+            keyring.write_bytes(b"\x99\x01binary")
+
+            root = None
+            try:
+                root = tk.Tk()
+                root.withdraw()
+                app = App(root, state)
+                root.update()
+                app.profile_tree.selection_set("p1")
+                app.profile_var.set("p1")
+                root.update()
+
+                app._profile_editor_dialog()
+                root.update()
+                dialogs = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
+                self.assertEqual(len(dialogs), 1)
+                dlg = dialogs[0]
+                texts = [
+                    child for child in self._walk_widgets(dlg) if isinstance(child, tk.Text)
+                ]
+                self.assertEqual(len(texts), 1)
+                editor = texts[0]
+
+                # 可编辑文件的内容能选中并复制到剪贴板
+                self.assertIn("deb [trusted=yes]", editor.get("1.0", "end"))
+                gui_module._select_all(editor)
+                self.assertTrue(editor.tag_ranges("sel"))
+                editor.event_generate("<<Copy>>")
+                root.update()
+                self.assertIn("file:", root.clipboard_get())
+
+                # 复制全部按钮同样可用（长行不必拖选）
+                gui_module.copy_to_clipboard(editor, "abc")
+                self.assertEqual(root.clipboard_get(), "abc")
+
+                # 只读 keyring 文件：Text 不再切 disabled，因此可以选中复制
+                dlg.nametowidget(".")  # 触发 Tcl 初始化
+                tree = next(
+                    child
+                    for child in self._walk_widgets(dlg)
+                    if isinstance(child, ttk.Treeview)
+                )
+                tree.selection_set("keyrings/trusted.gpg.d/fake.gpg")
+                root.update()
+                self.assertEqual(editor.cget("state"), "normal")
+                self.assertIn("keyring", editor.get("1.0", "end"))
+                self.assertTrue(editor.bind("<Control-c>") or editor.bind("<<Copy>>"))
+
+                # 顶部配置信息区：名称/架构输入框 + 应用按钮存在
+                texts_vars = {
+                    str(child.cget("text")): child
+                    for child in self._walk_widgets(dlg)
+                    if isinstance(child, (ttk.Button, ttk.Label))
+                }
+                for label in ("配置名称：", "目标架构：", "应用"):
+                    self.assertIn(label, texts_vars)
+            finally:
+                if root is not None:
+                    root.destroy()
+
     def test_log_text_copyable(self):
         """只读日志区在 disabled 状态下仍可选中并复制（右键菜单 / Ctrl+C）。"""
         from kylinpkg.config import State

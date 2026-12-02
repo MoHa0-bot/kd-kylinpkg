@@ -119,46 +119,173 @@ def _setup_fonts(root: tk.Tk) -> None:
             pass
 
 
-def make_readonly_text_copyable(text: tk.Text, root: tk.Misc) -> None:
-    """让只读（disabled）Text 组件支持选中、右键复制与 Ctrl+C / Ctrl+A。
+def make_text_copyable(text: tk.Text, root: tk.Misc, editable: bool = False) -> None:
+    """让 Text 组件支持 Ctrl+C / Ctrl+A、右键菜单复制与全选。
 
-    tkinter 的 Text 处于 disabled 状态时，默认既不能选中文本，也无法用
-    Ctrl+C / 右键复制，导致日志等只读内容难以提取。这里通过挂载到窗口级别的
-    <<Copy>> / <<SelectAll>> 虚拟事件与右键菜单来实现复制，事件处理时临时把
-    Text 切回 normal、完成后再恢复 disabled，规避 disabled 禁止操作的限制。
+    麒麟默认的 Tk 8.6 不绑定 <<Copy>> / <<SelectAll>> 虚拟事件（Ctrl+C 正是映射
+    到 <<Copy>>），而 disabled 状态下的 Text 连手动选中都做不到，导致源配置、
+    日志等内容难以提取。这里按实例绑定事件（不做 bind_class 全局覆盖，避免影响
+    其它输入框）并提供右键菜单：
+
+    - editable=True：菜单含 复制 / 粘贴 / 剪切 / 全选，Ctrl+V / Ctrl+X / Ctrl+S；
+    - editable=False：菜单含 复制 / 全选，复制走 ::_copy_selection 以兼容 disabled。
+
+    root 参数保留用于兼容旧调用，实际绑定都落在 text 自身。
     """
-    menu = tk.Menu(text, tearoff=0)
-    menu.add_command(
-        label="复制",
-        command=lambda: _copy_selection(text),
-    )
-    menu.add_command(
-        label="全选",
-        command=lambda: _select_all(text),
-    )
+    del root  # 仅为保持既有调用签名
+    editable = bool(editable)
 
-    def _show_menu(event: tk.Event) -> None:
+    def _copy(_event=None) -> str:
+        return _copy_selection(text)
+
+    def _select_all(_event=None) -> str:
+        return _select_all(text)
+
+    def _paste(_event=None) -> Optional[str]:
+        if not editable:
+            return None
+        try:
+            content = text.clipboard_get()
+        except tk.TclError:
+            return "break"
+        # 有选中内容时粘贴即替换选中，贴近编辑器习惯
+        try:
+            sel = text.tag_ranges("sel")
+        except tk.TclError:
+            sel = ()
+        if sel:
+            text.delete(sel[0], sel[1])
+        text.insert("insert", content)
+        text.see("insert")
+        return "break"
+
+    def _cut(_event=None) -> Optional[str]:
+        if not editable:
+            return None
+        _copy_selection(text)
+        try:
+            sel = text.tag_ranges("sel")
+        except tk.TclError:
+            sel = ()
+        if sel:
+            text.delete(sel[0], sel[1])
+        return "break"
+
+    text.bind("<<Copy>>", _copy)
+    text.bind("<<SelectAll>>", _select_all)
+    text.bind("<Control-c>", _copy)
+    text.bind("<Control-C>", _copy)
+    text.bind("<Control-a>", _select_all)
+    text.bind("<Control-A>", _select_all)
+    if editable:
+        text.bind("<<Paste>>", _paste)
+        text.bind("<<Cut>>", _cut)
+        text.bind("<Control-v>", _paste)
+        text.bind("<Control-V>", _paste)
+        text.bind("<Control-x>", _cut)
+        text.bind("<Control-X>", _cut)
+
+    menu = tk.Menu(text, tearoff=0, postcommand=lambda: _fill_menu(menu, text, editable))
+    menu.add_command(label="剪切", command=_cut)
+    menu.add_command(label="复制", command=_copy)
+    menu.add_command(label="粘贴", command=_paste)
+    menu.add_separator()
+    menu.add_command(label="全选", command=_select_all)
+
+    def _show_menu(event: tk.Event) -> Optional[str]:
+        try:
+            text.focus_set()
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    text.bind("<Button-3>", _show_menu)
+    # 麒麟桌面偶有 Shift+F10 作为右键的替代
+    text.bind("<Shift-F10>", _show_menu)
+
+
+def _fill_menu(menu: tk.Menu, text: tk.Text, editable: bool) -> None:
+    """右键菜单弹出前按当前状态启用/禁用条目，可编辑与只读共用一套菜单。"""
+    try:
+        has_sel = bool(text.tag_ranges("sel"))
+    except tk.TclError:
+        has_sel = False
+    has_clip = True
+    if editable:
+        try:
+            text.clipboard_get()
+        except tk.TclError:
+            has_clip = False
+    menu.entryconfigure("剪切", state="normal" if (editable and has_sel) else "disabled")
+    menu.entryconfigure("复制", state="normal" if has_sel else "disabled")
+    menu.entryconfigure("粘贴", state="normal" if (editable and has_clip) else "disabled")
+    menu.entryconfigure("全选", state="normal" if text.get("1.0", "end-1c") else "disabled")
+
+
+def make_readonly_text_copyable(text: tk.Text, root: tk.Misc) -> None:
+    """只读 Text（disabled）的复制支持，等价于 make_text_copyable(editable=False)。"""
+    make_text_copyable(text, root, editable=False)
+
+
+def attach_entry_menu(entry: tk.Widget) -> None:
+    """给 Entry / Combobox 挂右键菜单（复制 / 粘贴 / 全选）与 Ctrl+A。
+
+    readonly 的 Combobox 在麒麟上同样不能右键复制，导入路径、配置名称等字段
+    需要能被拷出来核对。
+    """
+    def _copy(_event=None) -> str:
+        try:
+            content = entry.selection_get()
+        except tk.TclError:
+            content = entry.get()
+        if content:
+            entry.clipboard_clear()
+            entry.clipboard_append(content)
+        return "break"
+
+    def _paste(_event=None) -> str:
+        try:
+            content = entry.clipboard_get()
+        except tk.TclError:
+            return "break"
+        try:
+            if entry.selection_present():
+                entry.delete("sel.first", "sel.last")
+        except (tk.TclError, AttributeError):
+            pass
+        entry.insert("insert", content)
+        return "break"
+
+    def _select_all(_event=None) -> str:
+        try:
+            entry.selection_range(0, "end")
+            entry.icursor("end")
+        except tk.TclError:
+            pass
+        return "break"
+
+    entry.bind("<Control-a>", _select_all)
+    entry.bind("<Control-A>", _select_all)
+
+    menu = tk.Menu(entry, tearoff=0)
+    menu.add_command(label="复制", command=_copy)
+    menu.add_command(label="粘贴", command=_paste)
+    menu.add_separator()
+    menu.add_command(label="全选", command=_select_all)
+
+    def _show_menu(event: tk.Event) -> str:
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
             menu.grab_release()
+        return "break"
 
-    text.bind("<Button-3>", _show_menu)
-
-    def _on_copy(_event=None) -> str:
-        return _copy_selection(text)
-
-    def _on_select_all(_event=None) -> str:
-        return _select_all(text)
-
-    # 把事件处理挂到窗口级，让虚拟事件（<<Copy>> / <<SelectAll>>）在该 Text
-    # 获得焦点时也能触发；return "break" 阻止默认处理。
-    root.bind_class("Text", "<<Copy>>", _on_copy)
-    root.bind_class("Text", "<<SelectAll>>", _on_select_all)
+    entry.bind("<Button-3>", _show_menu)
 
 
 def _copy_selection(text: tk.Text) -> str:
-    """复制 Text 当前选中内容到剪贴板；无选中时复制整行。"""
+    """复制 Text 当前选中内容到剪贴板；无选中时复制光标所在整行。"""
     try:
         sel = text.tag_ranges("sel")
     except tk.TclError:
@@ -172,8 +299,25 @@ def _copy_selection(text: tk.Text) -> str:
     if content:
         text.clipboard_clear()
         text.clipboard_append(content)
-        text.update_idletasks()
+        # 不发 update_idletasks：在某些 WM 下会把右键菜单抢焦点导致菜单消失
     return "break"
+
+def copy_to_clipboard(widget: tk.Misc, content: str) -> None:
+    """把文本放进剪贴板，并按 X11 习惯同时占用 PRIMARY 选区。
+
+    麒麟桌面（基于 X11）里，只写 CLIPBOARD 时有些程序（终端、部分 Qt 应用）
+    粘贴不出来，同时设置 PRIMARY 更稳妥。
+    """
+    try:
+        widget.clipboard_clear()
+        widget.clipboard_append(content)
+    except tk.TclError:
+        pass
+    try:
+        widget.selection_handle(lambda _offset, _length: content)
+        widget.selection_own()
+    except tk.TclError:
+        pass
 
 
 def _select_all(text: tk.Text) -> str:
@@ -606,6 +750,19 @@ class App:
             self.status_var.set("没有匹配的 profile")
         else:
             self.status_var.set("还没有 apt 源配置，请先导入")
+
+    def _sync_profile_combo(self, name: str) -> None:
+        """把顶部 profile 下拉框/输入框切到指定名称。
+
+        refresh_profiles 会顺带重建下拉项，但用户可能在对话框里连续改名，
+        这里再确认一次选中值，保证下载页用的是新名。
+        """
+        values = list(self.profile_combo["values"] or [])
+        if name and name not in values:
+            values.append(name)
+            self.profile_combo["values"] = values
+        self.profile_var.set(name)
+        self._on_profile_select()
 
     def refresh_baselines(self, select: Optional[str] = None) -> None:
         self._refreshing = True
@@ -1580,6 +1737,142 @@ class App:
             tree.selection_set(children[0])
             load_preview()
 
+    def _build_profile_info_box(
+        self, win: tk.Toplevel, profile_name: str, slots: Dict[str, object]
+    ) -> None:
+        """对话框顶部的「配置信息」区：改名、改架构、清空缓存。
+
+        profile 名称决定 profiles/<name> 与 roots/<name> 两处目录，改名由
+        profile.rename_profile 一并迁移并同步任务记录；架构改动会重算架构提示。
+        slots 用于把控件回传给对话框内的其它闭包使用。
+        """
+        meta = profile_mod.load_profile(self.state, profile_name)
+        box = ttk.LabelFrame(win, text=" 配置信息 ", padding=10)
+        box.grid(row=0, column=0, sticky="ew", padx=10, pady=(10, 4))
+        box.columnconfigure(5, weight=1)
+
+        new_name_var = tk.StringVar(value=profile_name)
+        arch_var = tk.StringVar(value=",".join(str(a) for a in meta.get("architectures") or []))
+
+        ttk.Label(box, text="配置名称：").grid(row=0, column=0, sticky="w")
+        name_entry = ttk.Entry(box, textvariable=new_name_var, width=26)
+        name_entry.grid(row=0, column=1, sticky="w", padx=(0, 16))
+
+        ttk.Label(box, text="目标架构：").grid(row=0, column=2, sticky="w")
+        arch_entry = ttk.Entry(box, textvariable=arch_var, width=22)
+        arch_entry.grid(row=0, column=3, sticky="w", padx=(0, 4))
+        ttk.Button(
+            box, text="选择", width=6, command=lambda: self._pick_archs(arch_var)
+        ).grid(row=0, column=4, sticky="w", padx=(0, 16))
+
+        apply_btn = ttk.Button(box, text="应用")
+        apply_btn.grid(row=0, column=5, sticky="e")
+        clear_btn = ttk.Button(box, text="清空隔离缓存", width=13)
+        clear_btn.grid(row=0, column=6, sticky="e", padx=(6, 0))
+
+        hint = ttk.Label(
+            box,
+            text="架构可用逗号分隔多个（如 amd64,i386）；改名会同时迁移隔离索引与任务记录。"
+            "左侧路径、默认基线、源条数在下方状态栏显示。",
+            style="Hint.TLabel",
+            wraplength=1040,
+            justify="left",
+        )
+        hint.grid(row=1, column=0, columnspan=7, sticky="w", pady=(6, 0))
+
+        info_var = tk.StringVar(value=self._profile_info_line(profile_name))
+        ttk.Label(box, textvariable=info_var, anchor="w", wraplength=1040).grid(
+            row=2, column=0, columnspan=7, sticky="ew", pady=(2, 0)
+        )
+
+        slots.update(
+            {
+                "profile_name": profile_name,
+                "name_var": new_name_var,
+                "name_entry": name_entry,
+                "arch_var": arch_var,
+                "arch_entry": arch_entry,
+                "info_var": info_var,
+                "apply_btn": apply_btn,
+                "clear_btn": clear_btn,
+                "info_box": box,
+            }
+        )
+
+    def _profile_info_line(self, profile_name: str) -> str:
+        """配置信息区的只读摘要行。"""
+        try:
+            meta = profile_mod.load_profile(self.state, profile_name)
+        except KylinPkgError as exc:
+            return "读取配置信息失败：%s" % exc
+        origin = meta.get("origin") or {}
+        parts = [
+            "状态目录：%s" % self.state.profile_dir(profile_name),
+            "默认基线：%s" % (meta.get("baseline") or "全量闭包"),
+            "源条数：%d" % len(meta.get("sources_summary") or []),
+            "来源：%s" % (origin.get("kind") or "-"),
+        ]
+        if meta.get("with_auth"):
+            parts.append("含 apt 凭据")
+        return "    ".join(parts)
+
+    def _pick_archs(self, arch_var: tk.StringVar) -> None:
+        """架构多选小对话框，避免手输逗号。"""
+        win = tk.Toplevel(self.root)
+        win.title("选择目标架构")
+        win.transient(self.root)
+        body = ttk.Frame(win, padding=14)
+        body.grid(row=0, column=0, sticky="nsew")
+        ttk.Label(body, text="勾选目标架构（至少一个）：").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 6)
+        )
+        current = set(parse_arch_list(arch_var.get()))
+        known = [arch for arch, _label in ARCH_OPTIONS]
+        extra = [arch for arch in sorted(current) if arch not in known]
+        vars_by_arch: Dict[str, tk.BooleanVar] = {}
+        for index, arch in enumerate(known + extra):
+            var = tk.BooleanVar(value=arch in current)
+            vars_by_arch[arch] = var
+            ttk.Checkbutton(body, text=arch, variable=var).grid(
+                row=1 + index // 3, column=index % 3, sticky="w", padx=(0, 18), pady=2
+            )
+        rows = 1 + (len(known) + len(extra) - 1) // 3
+        custom_var = tk.StringVar(
+            value=",".join(arch for arch in sorted(current) if arch not in known)
+        )
+        ttk.Label(body, text="其它架构（逗号分隔，可空）：").grid(
+            row=rows, column=0, columnspan=3, sticky="w", pady=(8, 2)
+        )
+        custom_entry = ttk.Entry(body, textvariable=custom_var, width=32)
+        custom_entry.grid(row=rows + 1, column=0, columnspan=3, sticky="w")
+        attach_entry_menu(custom_entry)
+
+        def ok() -> None:
+            picked = [arch for arch, var in vars_by_arch.items() if var.get()]
+            try:
+                custom = parse_arch_list(custom_var.get())
+            except KylinPkgError as exc:
+                messagebox.showerror("架构不合法", str(exc), parent=win)
+                return
+            for arch in custom:
+                if arch not in picked:
+                    picked.append(arch)
+            if not picked:
+                messagebox.showerror("架构为空", "至少选择一个目标架构。", parent=win)
+                return
+            arch_var.set(",".join(picked))
+            self._release_grab(win)
+            win.destroy()
+
+        row = ttk.Frame(body)
+        row.grid(row=rows + 2, column=0, columnspan=3, sticky="e", pady=(12, 0))
+        ttk.Button(row, text="确定", command=ok).pack(side="right")
+        ttk.Button(row, text="取消", command=lambda: (self._release_grab(win), win.destroy())).pack(
+            side="right", padx=(0, 6)
+        )
+        self._center_dialog(win)
+        self._make_modal(win)
+
     def _profile_editor_dialog(self) -> None:
         profile_name = self._current_profile()
         if not profile_name:
@@ -1591,21 +1884,27 @@ class App:
             messagebox.showerror("无法打开", str(exc), parent=self.root)
             return
 
+        slots: Dict[str, object] = {}
         win = tk.Toplevel(self.root)
         win.title("查看/编辑 apt 源配置 - %s" % profile_name)
         win.transient(self.root)
-        win.geometry("1120x760")
-        win.columnconfigure(1, weight=1)
-        win.rowconfigure(1, weight=1)
+        win.geometry("1120x800")
+        win.columnconfigure(0, weight=1)
+        win.rowconfigure(2, weight=1)
 
+        self._build_profile_info_box(win, profile_name, slots)
         ttk.Label(
             win,
-            text="profile：%s    保存后索引指纹会变化，下次解析自动刷新索引；keyring 文件只读。"
-            % profile_name,
-        ).grid(row=0, column=0, columnspan=2, sticky="w", padx=10, pady=(10, 4))
+            text="下面按文件编辑源内容；保存后索引指纹会变化，下次解析自动刷新索引；keyring 文件只读。",
+        ).grid(row=1, column=0, sticky="w", padx=10, pady=(0, 2))
 
-        left = ttk.Frame(win)
-        left.grid(row=1, column=0, sticky="ns", padx=(10, 5), pady=4)
+        body = ttk.Frame(win)
+        body.grid(row=2, column=0, sticky="nsew", padx=10, pady=4)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
+
+        left = ttk.Frame(body)
+        left.grid(row=0, column=0, sticky="ns", padx=(0, 5), pady=4)
         left.rowconfigure(0, weight=1)
         left.columnconfigure(0, weight=1)
         tree = ttk.Treeview(
@@ -1615,54 +1914,77 @@ class App:
             height=20,
             selectmode="browse",
         )
-        for col, head, width in (
-            ("path", "文件", 250),
-            ("role", "类型", 120),
-            ("size", "大小", 70),
-            ("edit", "可编辑", 60),
+        left.columnconfigure(0, weight=1, minsize=380)
+        for col, head, width, stretch, minw in (
+            ("path", "文件", 250, True, 150),
+            ("role", "类型", 120, False, 110),
+            ("size", "大小", 70, False, 60),
+            ("edit", "可编辑", 66, False, 62),
         ):
             tree.heading(col, text=head)
-            tree.column(col, width=width, minwidth=50, stretch=True)
+            tree.column(col, width=width, minwidth=minw, stretch=stretch)
         vsb = ttk.Scrollbar(left, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=vsb.set)
         tree.grid(row=0, column=0, sticky="nsew")
         vsb.grid(row=0, column=1, sticky="ns")
 
-        right = ttk.Frame(win)
-        right.grid(row=1, column=1, sticky="nsew", padx=(5, 10), pady=4)
-        right.rowconfigure(0, weight=1)
+        right = ttk.Frame(body)
+        right.grid(row=0, column=1, sticky="nsew", padx=(5, 0), pady=4)
+        right.rowconfigure(1, weight=1)
         right.columnconfigure(0, weight=1)
+
+        # 复制/粘贴工具条：改用按钮一键复制整份内容，避免长行拖选困难
+        toolbar = ttk.Frame(right)
+        toolbar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 4))
+        ttk.Label(toolbar, text="当前文件：", style="Hint.TLabel").pack(side="left")
+        current_label = ttk.Label(toolbar, text="未选择")
+        current_label.pack(side="left")
+        copy_all_btn = ttk.Button(toolbar, text="复制全部")
+        paste_btn = ttk.Button(toolbar, text="粘贴")
+        select_all_btn = ttk.Button(toolbar, text="全选")
+        # pack(side="right") 是后进先出，先 pack 的排在更右边；按 复制全部/粘贴/全选
+        # 的阅读顺序自右向左排列。
+        for widget in (copy_all_btn, paste_btn, select_all_btn):
+            widget.pack(side="right", padx=(6, 0))
+
         text = tk.Text(right, wrap="none", font="TkFixedFont", undo=True)
         ysb = ttk.Scrollbar(right, orient="vertical", command=text.yview)
         xsb = ttk.Scrollbar(right, orient="horizontal", command=text.xview)
         text.configure(yscrollcommand=ysb.set, xscrollcommand=xsb.set)
-        text.grid(row=0, column=0, sticky="nsew")
-        ysb.grid(row=0, column=1, sticky="ns")
-        xsb.grid(row=1, column=0, sticky="ew")
+        text.grid(row=1, column=0, sticky="nsew")
+        ysb.grid(row=1, column=1, sticky="ns")
+        xsb.grid(row=2, column=0, sticky="ew")
+        # 可编辑：菜单含剪切/粘贴；Ctrl+C / Ctrl+A / Ctrl+V / Ctrl+X 全部可用
+        make_text_copyable(text, win, editable=True)
+        attach_entry_menu(slots["name_entry"])
+        attach_entry_menu(slots["arch_entry"])
 
         status_var = tk.StringVar(value="选择左侧文件进行查看/编辑")
         ttk.Label(
             win, textvariable=status_var, foreground="#555555", wraplength=1060, anchor="w"
-        ).grid(row=2, column=0, columnspan=2, sticky="ew", padx=10, pady=(4, 2))
+        ).grid(row=3, column=0, sticky="ew", padx=10, pady=(4, 2))
 
         buttons = ttk.Frame(win)
-        buttons.grid(row=3, column=0, columnspan=2, sticky="e", padx=10, pady=(4, 10))
+        buttons.grid(row=4, column=0, sticky="e", padx=10, pady=(4, 10))
         save_btn = ttk.Button(buttons, text="保存")
         revert_btn = ttk.Button(buttons, text="还原")
         new_btn = ttk.Button(buttons, text="新建源文件")
         delete_btn = ttk.Button(buttons, text="删除")
         validate_btn = ttk.Button(buttons, text="验证")
+        # 底部按钮按 左→右 排列：新建/验证 在左，关闭/删除/还原/保存在右。
+        # pack(side="right") 后进先出，所以先 pack 最靠右的“保存”。
         for widget in (save_btn, revert_btn, delete_btn):
             widget.pack(side="right", padx=(6, 0))
-        new_btn.pack(side="left", padx=(0, 6))
-        validate_btn.pack(side="left", padx=(0, 6))
         ttk.Button(
             buttons, text="关闭", command=lambda: close_editor()
         ).pack(side="right", padx=(6, 0))
+        new_btn.pack(side="left", padx=(0, 6))
+        validate_btn.pack(side="left", padx=(0, 6))
 
         items_by_rel: Dict[str, Dict[str, object]] = {}
         current: Dict[str, object] = {"rel": None, "dirty": False, "loading": False}
         suppress = {"selection": False}
+        ctx = {"profile": profile_name}
 
         def find_item(rel: str) -> Optional[Dict[str, object]]:
             return items_by_rel.get(rel)
@@ -1673,7 +1995,27 @@ class App:
             state = "normal" if editable else "disabled"
             for widget in (save_btn, revert_btn, delete_btn):
                 widget.configure(state=state)
-            text.configure(state="normal" if editable else "disabled")
+            # 只读文件（keyring）仍要能选中复制，所以 Text 不再切 disabled，
+            # 而是保持 normal 但屏蔽按键输入，否则 Ctrl+C 也会被一起禁掉。
+            text.configure(state="normal")
+            paste_btn.configure(state=state)
+            if editable:
+                text.configure(insertwidth=2)
+                text.unbind("<Key>")
+                text.bind("<Control-s>", lambda _e: do_save() or "break")
+            else:
+                text.configure(insertwidth=0)
+                text.bind("<Key>", lambda _e: "break")
+
+        def update_title() -> None:
+            mark = " *" if current["dirty"] else ""
+            win.title(
+                "查看/编辑 apt 源配置 - %s%s" % (ctx["profile"], mark)
+            )
+
+        def mark_dirty(dirty: bool) -> None:
+            current["dirty"] = dirty
+            update_title()
 
         def load_file(rel: str, force: bool = False) -> None:
             if current["dirty"] and not force:
@@ -1691,33 +2033,44 @@ class App:
             current["loading"] = True
             text.configure(state="normal")
             text.delete("1.0", "end")
+            text.tag_remove("sel", "1.0", "end")
             if item.get("editable"):
                 try:
-                    content = profile_mod.read_profile_file(self.state, profile_name, rel)
+                    content = profile_mod.read_profile_file(
+                        self.state, ctx["profile"], rel
+                    )
                 except KylinPkgError as exc:
                     text.insert("1.0", "读取失败：%s\n" % exc)
                     current["rel"] = rel
-                    current["dirty"] = False
+                    mark_dirty(False)
                     current["loading"] = False
                     update_buttons()
+                    current_label.configure(text=str(rel))
                     return
                 text.insert("1.0", content)
             else:
                 text.insert(
                     "1.0",
                     "该文件是二进制 keyring 或不允许编辑。\n"
-                    "keyring 由导入源配置/收集包自动管理，不在此处编辑。\n",
+                    "keyring 由导入源配置/收集包自动管理，不在此处编辑。\n"
+                    "（内容可按 Ctrl+A / Ctrl+C 复制，或点右上角“复制全部”）\n",
                 )
             text.edit_reset()
             text.edit_modified(False)
             current["rel"] = rel
-            current["dirty"] = False
+            mark_dirty(False)
             current["loading"] = False
+            current_label.configure(text=str(rel))
             update_buttons()
-            status_var.set("当前文件：%s" % rel)
+            text.mark_set("insert", "1.0")
+            text.see("1.0")
+            status_var.set(
+                "当前文件：%s（%d 行；Ctrl+A 全选、Ctrl+C 复制）"
+                % (rel, int(text.index("end-1c").split(".")[0]))
+            )
 
         def refresh_files(select: Optional[str] = None) -> None:
-            items = profile_mod.profile_files(self.state, profile_name)
+            items = profile_mod.profile_files(self.state, ctx["profile"])
             items_by_rel.clear()
             items_by_rel.update({str(item["path"]): item for item in items})
             tree.delete(*tree.get_children())
@@ -1747,8 +2100,9 @@ class App:
             else:
                 text.configure(state="normal")
                 text.delete("1.0", "end")
-                text.configure(state="disabled")
                 current["rel"] = None
+                current_label.configure(text="未选择")
+                mark_dirty(False)
                 update_buttons()
 
         def on_select(_event=None) -> None:
@@ -1763,7 +2117,7 @@ class App:
                 return
             if text.edit_modified():
                 text.edit_modified(False)
-                current["dirty"] = True
+                mark_dirty(True)
                 status_var.set("未保存修改：%s" % (current["rel"] or ""))
 
         def do_save() -> None:
@@ -1774,24 +2128,57 @@ class App:
             content = text.get("1.0", "end-1c")
             try:
                 meta = profile_mod.write_profile_file(
-                    self.state, profile_name, str(rel), content
+                    self.state, ctx["profile"], str(rel), content
                 )
             except KylinPkgError as exc:
                 messagebox.showerror("保存失败", str(exc), parent=win)
                 return
-            current["dirty"] = False
             refresh_files(select=str(rel))
-            self.refresh_profiles(select=profile_name)
+            self.refresh_profiles(select=ctx["profile"])
             warnings = meta.get("warnings") or []
             status_var.set(
                 "已保存：%s%s"
                 % (rel, ("；" + "；".join(warnings)) if warnings else "")
             )
-            self._append_log("已保存 profile %s / %s" % (profile_name, rel))
+            self._append_log("已保存 profile %s / %s" % (ctx["profile"], rel))
 
         def do_revert() -> None:
             if current["rel"]:
                 load_file(str(current["rel"]), force=True)
+                status_var.set("已还原：%s" % current["rel"])
+
+        def do_copy_all() -> None:
+            """一键复制当前文件全文：长行、大文件不用拖选。"""
+            content = text.get("1.0", "end-1c")
+            if not content:
+                status_var.set("当前文件没有内容可复制")
+                return
+            copy_to_clipboard(win, content)
+            lines = int(text.index("end-1c").split(".")[0])
+            status_var.set("已复制 %d 行到剪贴板（%s）" % (lines, current["rel"] or "-"))
+
+        def do_paste() -> None:
+            item = find_item(str(current["rel"])) if current["rel"] else None
+            if not item or not item.get("editable"):
+                return
+            try:
+                content = win.clipboard_get()
+            except tk.TclError:
+                status_var.set("剪贴板为空")
+                return
+            try:
+                sel = text.tag_ranges("sel")
+            except tk.TclError:
+                sel = ()
+            if sel:
+                text.delete(sel[0], sel[1])
+            text.insert("insert", content)
+            text.see("insert")
+            text.focus_set()
+
+        def do_select_all() -> None:
+            _select_all(text)
+            status_var.set("已全选当前文件（Ctrl+C 复制）")
 
         def do_new() -> None:
             filename = simpledialog.askstring(
@@ -1811,14 +2198,14 @@ class App:
                 return
             try:
                 profile_mod.write_profile_file(
-                    self.state, profile_name, rel, "# new apt source\n"
+                    self.state, ctx["profile"], rel, "# new apt source\n"
                 )
             except KylinPkgError as exc:
                 messagebox.showerror("新建失败", str(exc), parent=win)
                 return
-            current["dirty"] = False
+            mark_dirty(False)
             refresh_files(select=rel)
-            self.refresh_profiles(select=profile_name)
+            self.refresh_profiles(select=ctx["profile"])
             self._append_log("已新建源文件：%s" % rel)
 
         def do_delete() -> None:
@@ -1832,21 +2219,21 @@ class App:
                 return
             try:
                 meta = profile_mod.delete_profile_file(
-                    self.state, profile_name, str(rel)
+                    self.state, ctx["profile"], str(rel)
                 )
             except KylinPkgError as exc:
                 messagebox.showerror("删除失败", str(exc), parent=win)
                 return
             current["rel"] = None
-            current["dirty"] = False
+            mark_dirty(False)
             refresh_files()
-            self.refresh_profiles(select=profile_name)
+            self.refresh_profiles(select=ctx["profile"])
             warnings = meta.get("warnings") or []
             status_var.set(
                 "已删除/清空：%s%s"
                 % (rel, ("；" + "；".join(warnings)) if warnings else "")
             )
-            self._append_log("已删除/清空 profile %s / %s" % (profile_name, rel))
+            self._append_log("已删除/清空 profile %s / %s" % (ctx["profile"], rel))
 
         def do_validate() -> None:
             rel = current["rel"]
@@ -1867,6 +2254,106 @@ class App:
             else:
                 status_var.set("该文件不是 apt 源文件，保存后由 apt 解释")
 
+        def do_apply_info() -> None:
+            """应用顶部的配置名称与目标架构改动。"""
+            if current["dirty"]:
+                if not messagebox.askyesno(
+                    "未保存",
+                    "当前文件有未保存修改，改名/改架构会重新加载文件，继续？",
+                    parent=win,
+                ):
+                    return
+                mark_dirty(False)
+            old = ctx["profile"]
+            new = (slots["name_var"].get() or "").strip()
+            arch_text = (slots["arch_var"].get() or "").strip()
+            changed = False
+            if new and new != old:
+                if not messagebox.askyesno(
+                    "重命名配置",
+                    "把配置 %s 改名为 %s？\n\n"
+                    "· 会同时迁移隔离 apt 索引目录（免去重新下载索引）\n"
+                    "· 任务记录里的引用会一并更新\n"
+                    "· 已下载到磁盘的离线源目录不会重命名" % (old, new),
+                    parent=win,
+                ):
+                    return
+                try:
+                    profile_mod.rename_profile(self.state, old, new)
+                except KylinPkgError as exc:
+                    messagebox.showerror("改名失败", str(exc), parent=win)
+                    return
+                self._append_log("profile 已重命名：%s → %s" % (old, new))
+                ctx["profile"] = new
+                slots["profile_name"] = new
+                slots["info_box"].configure(text=" 配置信息 ")
+                refresh_files()
+                self.refresh_profiles(select=new)
+                self._sync_profile_combo(new)
+                changed = True
+                old = new
+                status_var.set("已重命名：%s → %s" % (profile_name, new))
+
+            if arch_text:
+                try:
+                    archs = parse_arch_list(arch_text)
+                    meta = profile_mod.update_architectures(
+                        self.state, ctx["profile"], archs
+                    )
+                except KylinPkgError as exc:
+                    if "基线" not in str(exc) and "baseline" not in str(exc):
+                        messagebox.showerror("架构修改失败", str(exc), parent=win)
+                        return
+                    if not messagebox.askyesno(
+                        "基线不兼容",
+                        "%s\n\n是否解绑该基线并继续修改架构？" % exc,
+                        parent=win,
+                    ):
+                        return
+                    try:
+                        meta = profile_mod.update_architectures(
+                            self.state, ctx["profile"], archs, allow_unbind=True
+                        )
+                    except KylinPkgError as exc2:
+                        messagebox.showerror("架构修改失败", str(exc2), parent=win)
+                        return
+                slots["arch_var"].set(",".join(str(a) for a in meta.get("architectures") or []))
+                self.refresh_profiles(select=ctx["profile"])
+                changed = True
+                warn_text = "；".join(meta.get("warnings") or [])
+                status_var.set(
+                    "目标架构已更新为 %s%s"
+                    % (
+                        ",".join(str(a) for a in meta.get("architectures") or []),
+                        ("；" + warn_text) if warn_text else "",
+                    )
+                )
+                self._append_log(
+                    "profile %s 目标架构改为 %s"
+                    % (ctx["profile"], ",".join(str(a) for a in meta.get("architectures") or []))
+                )
+            slots["info_var"].set(self._profile_info_line(ctx["profile"]))
+            update_title()
+            if not changed:
+                status_var.set("配置信息没有变化")
+
+        def do_clear_cache() -> None:
+            name = ctx["profile"]
+            if not messagebox.askyesno(
+                "清空隔离缓存",
+                "清空 profile %s 的隔离 apt 索引与包缓存？\n"
+                "配置和基线不受影响，下次解析会重新抓取索引。" % name,
+                parent=win,
+            ):
+                return
+            try:
+                freed = self.state.clear_cache(name)
+            except OSError as exc:
+                messagebox.showerror("清理失败", str(exc), parent=win)
+                return
+            status_var.set("已清空隔离缓存，释放 %s" % human_size(freed))
+            self._append_log("已清空 profile %s 的隔离缓存：%s" % (name, human_size(freed)))
+
         def close_editor() -> None:
             if current["dirty"]:
                 if not messagebox.askyesno(
@@ -1881,6 +2368,14 @@ class App:
         new_btn.configure(command=do_new)
         delete_btn.configure(command=do_delete)
         validate_btn.configure(command=do_validate)
+        copy_all_btn.configure(command=do_copy_all)
+        paste_btn.configure(command=do_paste)
+        select_all_btn.configure(command=do_select_all)
+        slots["apply_btn"].configure(command=do_apply_info)
+        slots["clear_btn"].configure(command=do_clear_cache)
+        # 配置名称/架构输入框回车即应用，改完不用再找按钮
+        slots["name_entry"].bind("<Return>", lambda _e: do_apply_info() or "break")
+        slots["arch_entry"].bind("<Return>", lambda _e: do_apply_info() or "break")
         tree.bind("<<TreeviewSelect>>", on_select)
         text.bind("<<Modified>>", on_modified)
         win.protocol("WM_DELETE_WINDOW", close_editor)

@@ -206,6 +206,36 @@ def cmd_profile_remove(args, state: State) -> int:
     return 0
 
 
+def cmd_profile_rename(args, state: State) -> int:
+    meta = profile_mod.rename_profile(state, args.old, args.new, force=args.force)
+    print("已重命名 profile：%s → %s" % (args.old, args.new))
+    print("  隔离索引目录：%s" % (state.roots_dir / args.new))
+    if meta.get("previous_names"):
+        print("  历史名称：%s" % ", ".join(meta["previous_names"]))
+    return 0
+
+
+def cmd_profile_set_arch(args, state: State) -> int:
+    try:
+        archs = parse_arch_list(args.architectures)
+    except KylinPkgError as exc:
+        raise KylinPkgError("架构不合法：%s" % exc) from exc
+    if not archs:
+        raise KylinPkgError("请指定至少一个目标架构，例如 amd64 或 amd64,i386")
+    meta = profile_mod.update_architectures(
+        state, args.name, archs, allow_unbind=args.unbind_baseline
+    )
+    print(
+        "profile %s 的目标架构：%s"
+        % (args.name, ", ".join(meta.get("architectures") or []))
+    )
+    if args.unbind_baseline and not meta.get("baseline"):
+        print("  已解绑不兼容/不可用的默认基线")
+    for warning in meta.get("warnings") or []:
+        print("  警告：%s" % warning)
+    return 0
+
+
 def cmd_profile_files(args, state: State) -> int:
     items = profile_mod.profile_files(state, args.name)
     if args.json:
@@ -1034,6 +1064,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_prem.add_argument("name")
     p_prem.add_argument("--purge-roots", action="store_true", help="同时删除它的隔离 root")
     p_prem.set_defaults(func=cmd_profile_remove)
+
+    p_prename = p_profile_sub.add_parser(
+        "rename", help="重命名 profile（同时迁移隔离索引与任务记录）"
+    )
+    p_prename.add_argument("old")
+    p_prename.add_argument("new")
+    p_prename.add_argument("--force", action="store_true", help="覆盖同名已存在的 profile")
+    p_prename.set_defaults(func=cmd_profile_rename)
+
+    p_psarch = p_profile_sub.add_parser(
+        "set-arch", help="修改 profile 的目标架构（逗号分隔，可多个）"
+    )
+    p_psarch.add_argument("name")
+    p_psarch.add_argument("architectures", help="例如 amd64 或 amd64,i386")
+    p_psarch.add_argument(
+        "--unbind-baseline",
+        action="store_true",
+        help="与默认基线不兼容/基线不可用时自动解绑，而不是报错",
+    )
+    p_psarch.set_defaults(func=cmd_profile_set_arch)
 
     p_pfiles = p_profile_sub.add_parser("files", help="列出 profile 中的源配置/keyring 文件")
     p_pfiles.add_argument("name")

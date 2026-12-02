@@ -4,7 +4,7 @@
 
 核心特点：所有 apt 操作都在隔离的 `Dir` 里进行，**不会修改本机的 `/etc/apt`、`/var/lib/dpkg`、`/var/lib/apt`**。
 
-当前版本：**0.4.0**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
+当前版本：**0.4.1**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
 
 ## apt 到底依赖哪些信息
 
@@ -57,14 +57,14 @@ cd kd-kylinpkg
 从 [Releases](https://github.com/MoHa0-bot/kd-kylinpkg/releases) 下载最新 deb 直接安装：
 
 ```bash
-sudo dpkg -i ./kylinpkg_0.4.0_all.deb
+sudo dpkg -i ./kylinpkg_0.4.1_all.deb
 ```
 
 也可以在源码目录自行构建（产物在 `dist/`，不进版本库）：
 
 ```bash
 ./packaging/build-deb.sh
-sudo dpkg -i ./kylinpkg_0.4.0_all.deb
+sudo dpkg -i ./kylinpkg_0.4.1_all.deb
 ```
 
 安装后的路径：
@@ -256,7 +256,49 @@ GUI 里点 **“导入其他主机配置” → “选择目录”**，选中 so
 
 ## 查看和编辑源配置
 
-图形界面：选中一个 profile，点 **“编辑源配置”**。左侧是文件列表，右侧是文本编辑器，可 **保存 / 还原 / 新建源文件 / 删除 / 验证**。保存时会：
+图形界面：选中一个 profile，点 **“编辑源配置”**。对话框分上下两块：
+
+- **配置信息**（顶部）：可直接修改 **配置名称** 和 **目标架构**（逗号分隔多个，或点“选择”在勾选框里挑），点 **应用** 生效；右侧还有 **清空隔离缓存**。
+- **源文件**（下方）：左侧是文件列表，右侧是文本编辑器，可 **保存 / 还原 / 新建源文件 / 删除 / 验证**。
+
+### 复制源配置内容
+
+编辑器支持 **选中后 Ctrl+C 复制**、**Ctrl+A 全选**、**Ctrl+V / Ctrl+X 粘贴剪切**、**右键菜单**（复制 / 粘贴 / 剪切 / 全选），长行不必横向拖选。另外提供三个按钮：
+
+- **复制全部**：一键把当前文件全文放进剪贴板（并同时占用 X11 PRIMARY 选区，终端里按中键即可粘贴）；
+- **全选**、**粘贴**。
+
+keyring 等只读文件虽然不能编辑，但同样可以选中复制、Ctrl+A、复制全部。配置名称/架构输入框也带右键菜单，方便把路径或架构拷出来核对。
+
+### 修改配置名称与目标架构
+
+```bash
+# 改名：同时迁移隔离索引目录，并更新任务记录里的 profile 引用
+./bin/kylinpkg profile rename sp1-2503-x86 sp1-2503-vm
+
+# 改架构（逗号分隔可多个；与已绑基线不兼容时默认报错）
+./bin/kylinpkg profile set-arch sp1-2503-vm amd64,i386
+
+# 与默认基线不兼容/基线已失效时，自动解绑而不是报错
+./bin/kylinpkg profile set-arch sp1-2503-vm arm64 --unbind-baseline
+```
+
+改名规则：
+
+- 会一并迁移 `profiles/<名>` 与 `roots/<名>`（隔离 apt 索引），**不用重新下载索引**；
+- 任务记录里的 profile 引用同步改为新名，原名保留在 `profile_previous` 字段；
+- `profile.json` 里的 `name` 字段保持创建时的原名，历次改名记在 `previous_names`，便于溯源收集包/现场机器；
+- 已下载到磁盘的输出目录不会重命名（避免动到你的交付物）；
+- 目标名已存在时拒绝覆盖，确需覆盖加 `--force`。
+
+改架构规则：
+
+- 架构名会归一化（`aarch64` → `arm64`、`x86_64` → `amd64`），`all` 会被忽略，至少需要一个真实架构；
+- 若 profile 绑定了 baseline 而新架构与基线不兼容，默认报错并要求先解绑；`--unbind-baseline`（GUI 里是确认弹窗）会解绑后继续；
+- 改完自动重算警告：架构与目标无交集的源（如 `deb [arch=arm64]`）会被逐条点名；
+- 隔离 root 按 `<profile>/<架构>` 分目录，所以改架构后首次解析会为**新架构**重建索引，原架构的索引保留，随时可切回。
+
+保存源文件时还会：
 
 - 校验 `.list` / `.sources` 语法；
 - 拒绝删除最后一个源（避免 profile 变成空壳）；
@@ -282,6 +324,10 @@ cat ./preferences | ./bin/kylinpkg profile set sp1-2503 preferences
 
 # 删除或清空（删除最后一个源会被拒绝）
 ./bin/kylinpkg profile rm-file sp1-2503 sources.list.d/extra.list
+
+# 改名 / 改架构
+./bin/kylinpkg profile rename sp1-2503 sp1-2503-vm
+./bin/kylinpkg profile set-arch sp1-2503-vm amd64,i386
 ```
 
 可编辑文件：`sources.list`、`sources.list.d/*.list|*.sources`、`preferences`、`preferences.d/*`、`auth.conf`、`auth.conf.d/*`。`keyrings/*` 和 `profile.json` 不可编辑。`profile show --raw` 仍可用于一次性打印全部文本文件。

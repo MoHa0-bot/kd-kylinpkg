@@ -17,6 +17,7 @@ from typing import Dict, Iterable, List, Optional, Sequence
 
 from . import baseline as baseline_mod
 from . import deb822
+from . import history as history_mod
 from .arch import detect_system_archs, normalize_arch_set
 from .config import State
 from .presets import SOURCE_DOC, get_preset
@@ -844,12 +845,16 @@ def load_profile(state: State, name: str) -> Dict[str, object]:
     if not meta_path.is_file():
         raise KylinPkgError("profile 不存在：%s" % name)
     try:
-        return json.loads(meta_path.read_text(encoding="utf-8"))
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise KylinPkgError("profile 元数据损坏：%s（%s）" % (meta_path, exc)) from exc
+    # 改名后目录名才是有效名称；meta["name"] 记的是创建时的原名（溯源用）
+    meta["name"] = pdir.name
+    return meta
 
 
 def list_profiles(state: State) -> List[Dict[str, object]]:
+    """列出全部 profile；``name`` 以目录名为准，保证改名后列表立即反映新名。"""
     items: List[Dict[str, object]] = []
     if not state.profiles_dir.is_dir():
         return items
@@ -858,9 +863,14 @@ def list_profiles(state: State) -> List[Dict[str, object]]:
         if not meta_path.is_file():
             continue
         try:
-            items.append(json.loads(meta_path.read_text(encoding="utf-8")))
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
+        # profile.json 里的 name 保留创建时的原名（历史溯源），改名后目录名才是
+        # 当前有效名称，展示与后续操作都要用它。
+        meta.setdefault("name", pdir.name)
+        meta["name"] = pdir.name
+        items.append(meta)
     return items
 
 
@@ -886,6 +896,133 @@ def remove_profile(state: State, name: str, purge_roots: bool = False) -> None:
         roots = state.roots_dir / validate_name(name, "profile 名称")
         if roots.exists():
             shutil.rmtree(str(roots))
+
+
+def _move_tree(src: Path, dst: Path) -> None:
+    """目录迁移；同盘走 os.rename，跨设备回退 shutil.move。"""
+    ensure_dir(dst.parent, 0o700)
+    try:
+        os.rename(str(src), str(dst))
+    except OSError:
+        shutil.move(str(src), str(dst))
+
+
+def _atomic_write_meta(pdir: Path, meta: Dict[str, object]) -> None:
+    atomic_write_text(
+        pdir / "profile.json", json.dumps(meta, ensure_ascii=False, indent=2) + "\n"
+    )
+
+
+def rename_profile(
+    state: State, old: str, new: str, force: bool = False
+) -> Dict[str, object]:
+    """重命名 profile：迁移配置目录与隔离 apt root，并同步任务记录里的引用。
+
+    - 名称决定 ``profiles/<name>`` 与 ``roots/<name>`` 两处路径，必须一起迁移，
+      否则隔离索引要重新下载（多几百 MB）；
+    - profile.json 的 ``name`` 字段保持为创建时的原名，旧名记入
+      ``previous_names``，便于排查历史任务与收集包来源；
+    - ``force=True`` 时覆盖同名已存在的 profile（会先删除目标）。
+    """
+    old = validate_name(old, "profile 名称")
+    new = validate_name(new, "profile 名称")
+    src = state.profile_dir(old)
+    if not (src / "profile.json").is_file():
+        raise KylinPkgError("profile 不存在：%s" % old)
+    if old == new:
+        return load_profile(state, old)
+    dst = state.profile_dir(new)
+    if dst.exists():
+        if not force:
+            raise KylinPkgError("profile 已存在：%s（不允许直接覆盖）" % new)
+        shutil.rmtree(str(dst))
+
+    meta = load_profile(state, old)
+    previous = list(meta.get("previous_names") or [])
+    # 改名前的有效名称（即目录名）记入历史；profile.json 的 name 字段保持原名不动
+    if old not in previous:
+        previous.append(old)
+    meta["previous_names"] = previous
+    meta["renamed_at"] = iso_now()
+
+    # 先迁移隔离 root（可重建），再迁移配置目录（不可重建）：后者失败时前者已就位，
+    # 回滚只是把 roots 挪回去，不会丢配置。
+    src_roots = state.roots_dir / old
+    dst_roots = state.roots_dir / new
+    roots_moved = False
+    if src_roots.is_dir():
+        if dst_roots.exists():
+            shutil.rmtree(str(dst_roots))
+        _move_tree(src_roots, dst_roots)
+        roots_moved = True
+    try:
+        _move_tree(src, dst)
+        _atomic_write_meta(dst, meta)
+    except Exception:
+        if roots_moved:
+            try:
+                _move_tree(dst_roots, src_roots)
+            except OSError:
+                pass
+        raise
+
+    try:
+        history_mod.rename_profile(state, old, new)
+    except Exception:
+        # 任务记录只是辅助信息，改名失败不应让整个重命名回滚
+        pass
+    return load_profile(state, new)
+
+
+def update_architectures(
+    state: State, name: str, architectures: Sequence[str], allow_unbind: bool = False
+) -> Dict[str, object]:
+    """修改 profile 的目标架构，并重算架构提示警告。
+
+    架构变化会影响隔离 root 的目录（按架构 key 分目录）与 baseline 兼容性：
+    - 与已绑定 baseline 不兼容时默认报错；``allow_unbind=True`` 则自动解绑；
+    - 返回的 meta 里 ``warnings`` 已按新架构重算（架构无交集的源会被点名）。
+    """
+    meta = load_profile(state, name)
+    archs = normalize_arch_set(architectures)
+    previous_archs = list(meta.get("architectures") or [])
+    if previous_archs == archs:
+        return meta
+
+    baseline = meta.get("baseline")
+    notices_before = list(meta.get("notices") or [])
+    if baseline:
+        problem: Optional[str] = None
+        try:
+            bmeta = baseline_mod.load_meta(state, str(baseline))
+        except KylinPkgError as exc:
+            problem = "默认 baseline %s 已不可用（%s）" % (baseline, exc)
+        else:
+            problem = baseline_mod.check_compatible({"architectures": archs}, bmeta)
+        if problem:
+            if not allow_unbind:
+                raise KylinPkgError(
+                    "%s。如需改用新架构，请先解绑基线 %s（或改用其他架构）"
+                    % (problem, baseline)
+                )
+            meta["baseline"] = None
+            meta.setdefault("notices", []).append(
+                "修改架构时已自动解绑基线 %s（%s）" % (baseline, problem)
+            )
+
+    meta["architectures"] = archs
+    pdir = state.profile_dir(name)
+    _atomic_write_meta(pdir, meta)
+    try:
+        return refresh_profile_meta(state, name)
+    except Exception:
+        # 重算元数据失败（例如新架构下源全被 arch 限定过滤）时回滚架构，
+        # 避免留下一个解析不出任何源的 profile
+        meta["architectures"] = previous_archs
+        meta["baseline"] = baseline
+        meta["notices"] = notices_before
+        _atomic_write_meta(pdir, meta)
+        raise
 
 
 def profile_sources(state: State, name: str) -> List[deb822.SourceEntry]:

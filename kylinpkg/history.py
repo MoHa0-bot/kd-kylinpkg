@@ -147,6 +147,28 @@ def clear_tasks(state: State) -> int:
     return len(entries)
 
 
+def rename_profile(state: State, old: str, new: str) -> int:
+    """profile 改名后同步任务记录里的引用，返回改动条目数。
+
+    改名的同时保留原名到 ``profile_previous``，让“任务当时用的是哪个配置”
+    依然可查；重新下载/套用参数都走新名。
+    """
+    entries = _load(state)
+    changed = 0
+    for entry in entries:
+        if str(entry.get("profile") or "") != old:
+            continue
+        entry.setdefault("profile_previous", [])
+        previous = entry["profile_previous"]
+        if isinstance(previous, list) and old not in previous:
+            previous.append(old)
+        entry["profile"] = new
+        changed += 1
+    if changed:
+        _save(state, entries)
+    return changed
+
+
 def status_label(status: str) -> str:
     return _STATUS_LABELS.get(status, status or "?")
 

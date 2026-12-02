@@ -7,6 +7,31 @@
 
 - 计划中：下载并发/断点续传、图形化 SSH 导入。
 
+## [0.4.1] - 2026-11-27
+
+### 新增：修改源配置的名称与目标架构
+
+- **GUI**：「查看/编辑 apt 源配置」对话框顶部新增 **配置信息** 区，可直接修改 **配置名称** 与 **目标架构**（逗号分隔多个，或点 **选择** 在勾选框里挑），点 **应用** 生效，回车即可提交；旁边提供 **清空隔离缓存** 按钮。区下方一行显示状态目录、默认基线、源条数、来源类型与是否含凭据。
+- 新增 `profile.rename_profile()`：改名时一并迁移 `profiles/<名>` 与 `roots/<名>`（隔离 apt 索引），**无需重新下载索引**；同步更新 `history.json` 里的 profile 引用（原名保留在 `profile_previous`）；`profile.json` 的 `name` 字段保持创建时的原名，历次改名记入 `previous_names`，便于溯源；目标名已存在时拒绝，`force` 才覆盖；迁移中途失败会把已挪动的 roots 回滚。
+- 新增 `profile.update_architectures()`：架构归一化并去重，`all` 忽略，至少一个真实架构；与已绑定基线不兼容或基线已失效时默认报错，`allow_unbind` 则解绑后继续；改完自动重算警告（`deb [arch=...]` 与目标无交集的源会被点名），重算失败会回滚架构，不留下解析不出源的 profile。
+- 新增 `history.rename_profile()`：任务记录随配置改名同步更新，`history redo`/`应用到当前参数` 不再因改名而失效。
+- 列表与查询统一以**目录名**为当前有效名称（`load_profile`/`list_profiles`），改名后 `profile list`、GUI 列表立即显示新名。
+- **CLI**：新增 `profile rename <旧名> <新名> [--force]` 与 `profile set-arch <名称> <架构> [--unbind-baseline]`。
+
+### 修复：源配置内容无法复制
+
+- 「查看/编辑 apt 源配置」的编辑区此前既不能 `Ctrl+C`（麒麟默认 Tk 未绑定 `<<Copy>>` 虚拟事件），也没有右键菜单，长行只能横向拖选。现在支持 **Ctrl+C / Ctrl+A / Ctrl+V / Ctrl+X**、**右键菜单**（剪切 / 复制 / 粘贴 / 全选，按当前状态自动置灰）与 **Shift+F10**。
+- 编辑器上方新增 **全选 / 粘贴 / 复制全部** 三个按钮，**复制全部** 一键把整份文件放进剪贴板并同时占用 X11 PRIMARY 选区（终端中键可直接粘贴）。
+- keyring 等**只读文件**不再把 Text 切到 `disabled`（那样会连选中都做不到），改为保持 normal 只屏蔽按键输入，因此只读文件也能选中、`Ctrl+A`、复制全部。
+- 新增 `make_text_copyable()` 取代 `make_readonly_text_copyable()` 内部实现：改为**按实例绑定** `<<Copy>>` / `<<SelectAll>>`，不再用 `bind_class` 全局覆盖所有 Text 的复制行为（会和自定义菜单互相干扰）。旧函数保留为兼容包装，日志区、baseline 详情、预设预览等调用点行为不变。
+- 新增 `attach_entry_menu()`：配置名称、目标架构等输入框支持右键菜单与 `Ctrl+A`，readonly 下拉框也能拷出内容。
+- 顺手修正编辑区的两个交互问题：验证（`验证` 按钮）不再清除未保存标记导致误报；标题栏以 `*` 标示未保存状态；`Ctrl+S` 直接保存。
+
+### 测试
+
+- 新增 `tests/test_profile_rename.py`（12 项）：改名迁移 profiles/roots、`previous_names` 与磁盘原文、重名拒绝、`--force` 覆盖、非法名拦截、任务记录引用更新；架构归一化/去重、拒绝 `all`、架构警告重算、基线不兼容报错与解绑、基线失效时解绑。
+- `tests/test_gui_smoke.py` 新增 `test_profile_editor_copy_and_info`：编辑区选中复制、复制全部写剪贴板、只读 keyring 文件可选中复制、配置信息区控件存在。
+
 ## [0.4.0] - 2026-11-27
 
 ### 新增：从 sosreport 导入 apt 配置与 dpkg 基线
@@ -304,7 +329,8 @@
 
 仓库地址：https://github.com/MoHa0-bot/kd-kylinpkg
 
-[Unreleased]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.3.10...v0.4.0
 [0.3.10]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.3.8...v0.3.10
 [0.3.8]: https://github.com/MoHa0-bot/kd-kylinpkg/releases/tag/v0.3.8
