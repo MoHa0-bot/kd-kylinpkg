@@ -4,7 +4,7 @@
 
 核心特点：所有 apt 操作都在隔离的 `Dir` 里进行，**不会修改本机的 `/etc/apt`、`/var/lib/dpkg`、`/var/lib/apt`**。
 
-当前版本：**0.5.0**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
+当前版本：**0.6.0**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
 
 ## apt 到底依赖哪些信息
 
@@ -57,14 +57,14 @@ cd kd-kylinpkg
 从 [Releases](https://github.com/MoHa0-bot/kd-kylinpkg/releases) 下载最新 deb 直接安装：
 
 ```bash
-sudo dpkg -i ./kylinpkg_0.5.0_all.deb
+sudo dpkg -i ./kylinpkg_0.6.0_all.deb
 ```
 
 也可以在源码目录自行构建（产物在 `dist/`，不进版本库）：
 
 ```bash
 ./packaging/build-deb.sh
-sudo dpkg -i ./kylinpkg_0.5.0_all.deb
+sudo dpkg -i ./kylinpkg_0.6.0_all.deb
 ```
 
 安装后的路径：
@@ -92,11 +92,11 @@ sudo dpkg -i ./kylinpkg_0.5.0_all.deb
 
 GUI 与 CLI 共用同一个状态目录（默认 `~/.local/share/kylinpkg`），在 GUI 里导入的 profile/baseline 可以直接被命令行使用，反之亦然。
 
-界面使用 **PyQt5** 实现（浅色卡片风格、可拖动分隔的日志区、高 DPI 适配）：顶部是标题与快捷操作，中部并排显示源配置与基线的搜索/列表卡片，下方是下载参数与日志。旧的 tkinter 界面保留为过渡期兜底（`kylinpkg/gui_tk.py`）：缺少 PyQt5 时自动回退，也可以加 `--tk` 或设置环境变量 `KYLINPKG_GUI_TOOLKIT=tk` 强制使用。
+界面使用 **PyQt5** 实现（暗黑 / 浅色双配色、可拖动分隔的日志区、高 DPI 适配）：默认 **暗黑模式**，顶部右侧的 **“切换浅色 / 切换暗黑”** 按钮或菜单栏 **外观 → 暗黑模式 / 浅色模式** 可随时切换，选择会自动保存，下次启动沿用；顶部是标题与快捷操作，中部并排显示源配置与基线的搜索/列表卡片，下方是下载参数与日志。旧的 tkinter 界面保留为过渡期兜底（`kylinpkg/gui_tk.py`）：缺少 PyQt5 时自动回退，也可以加 `--tk` 或设置环境变量 `KYLINPKG_GUI_TOOLKIT=tk` 强制使用；双配色仅在 PyQt5 界面生效，回退界面保持旧版外观。
 
 界面分三块（顶部另有 **“导入其他主机配置”**、**“任务记录”** 和 **“清理缓存”** 按钮）：
 
-菜单栏的 **帮助 → 使用手册** 会用系统默认程序打开 PDF 版使用手册（`docs/kylinpkg-manual.pdf`，随 deb 一起安装到 `/opt/kylinpkg/docs/`）。
+菜单栏的 **外观** 提供 **暗黑模式 / 浅色模式** 两个单选项（默认暗黑）；**帮助 → 使用手册** 会用系统默认程序打开 PDF 版使用手册（`docs/kylinpkg-manual.pdf`，随 deb 一起安装到 `/opt/kylinpkg/docs/`）。
 
 顶部的 **“任务记录”** 打开下载历史对话框：每次下载（含失败/中断）都会留痕，可查看任务的时间、状态、profile、架构、软件包与输出目录，支持 **重新下载**（按原配置重跑）、**应用到当前参数**（自动填入下载表单，双击记录同效）和删除单条记录。
 
@@ -649,7 +649,7 @@ sudo apt install zlib1g
 # test_no_deps 验证“仅当前包”与完整依赖两种模式；
 # test_baseline_query 验证基线包记录查询、过滤、内置回退与 CLI 输出；
 # test_cache 验证缓存清理不会动 profile/baseline
-# test_gui_qt_smoke 验证 PyQt5 主窗口/对话框/复制/改名改架构（无显示环境自动 offscreen）
+# test_gui_qt_smoke 验证 PyQt5 主窗口/对话框/复制/改名改架构/暗黑与浅色配色切换及持久化（无显示环境自动 offscreen）
 # test_gui_tk_smoke 验证 tkinter 回退界面（需 DISPLAY）
 python3 -m unittest discover -s tests -v
 

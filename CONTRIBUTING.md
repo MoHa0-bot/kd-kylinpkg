@@ -88,6 +88,7 @@ KYLINPKG_NET_TESTS=1 python3 -m unittest tests.test_integration -v
 - Python 3.8 兼容，优先标准库，不引入运行时第三方依赖；唯一例外是图形界面：`kylinpkg/gui/` 使用 PyQt5（系统包 `python3-pyqt5`，麒麟 V10 为 5.14 / Qt 5.12，只用 ≤5.12 API，不依赖 QtSvg 等附加模块）。CLI 与核心逻辑仍保持纯标准库；
 - 旧 tkinter 实现保留在 `kylinpkg/gui_tk.py`（过渡期兜底，`kylinpkg-gui` 在缺少 PyQt5 时自动回退，`--tk` / `KYLINPKG_GUI_TOOLKIT=tk` 强制使用）；修改 GUI 功能需同时考虑回退入口，移除此文件前保持其冒烟测试通过；
 - GUI 独立逻辑（自动命名、参数整理、摘要行等）放 `kylinpkg/gui/logic.py`，不依赖 Qt 便于单测；Qt 冒烟测试用 `QT_QPA_PLATFORM=offscreen` 可无头运行；
+- 界面配色为暗黑 / 浅色双主题，**默认暗黑**：样式集中在 `kylinpkg/resources/styles/app-dark.qss` 与 `app-light.qss`，由 `kylinpkg/gui/theme.py` 同步切换 QPalette 与 QSS；新增或修改控件颜色需同时更新两套样式，复选框/单选框标记图在 `resources/icons/`，QSS 中用 `@ICON_DIR@` 占位符引用；主题选择保存在 `QSettings("kylinpkg", "gui")` 的 `theme` 键；
 - apt 操作必须走隔离 `AptRoot`，不要直接调用系统 `/etc/apt`；
 - 下载相关代码必须保留 hash 校验、取消令牌和部分下载标记；
 - GUI 文案不加省略号，按钮尽量单行；

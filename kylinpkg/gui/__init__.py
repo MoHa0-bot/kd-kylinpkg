@@ -78,7 +78,7 @@ def run_gui(state: State) -> None:
     app = QApplication.instance()
     if app is None:
         app = QApplication([sys.argv[0] if sys.argv else "kylinpkg-gui"])
-    theme.apply_theme(app)
+    theme.apply_theme(app, theme.load_saved_theme())
     window = MainWindow(state)
     window.show()
     app.exec_()

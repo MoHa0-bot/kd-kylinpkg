@@ -1,4 +1,4 @@
-/* kylinpkg PyQt5 主题样式（浅色现代卡片风，适配麒麟桌面） */
+/* kylinpkg PyQt5 浅色主题样式（浅色现代卡片风，适配麒麟桌面） */
 
 QMainWindow, QDialog {
     background-color: #f3f5f9;
@@ -157,6 +157,45 @@ QCheckBox, QRadioButton {
 
 QCheckBox:disabled, QRadioButton:disabled {
     color: #9ca3af;
+}
+
+QCheckBox::indicator, QRadioButton::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #cbd5e1;
+    background-color: #ffffff;
+}
+
+QCheckBox::indicator {
+    border-radius: 3px;
+}
+
+QRadioButton::indicator {
+    border-radius: 8px;
+}
+
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {
+    border-color: #94a3b8;
+}
+
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {
+    background-color: #2563eb;
+    border-color: #2563eb;
+    image: url("@ICON_DIR@/checkbox-check.png");
+}
+
+QRadioButton::indicator:checked {
+    image: url("@ICON_DIR@/radio-dot.png");
+}
+
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {
+    background-color: #f1f5f9;
+    border-color: #e2e8f0;
+}
+
+QCheckBox::indicator:checked:disabled, QRadioButton::indicator:checked:disabled {
+    background-color: #93b4f5;
+    border-color: #93b4f5;
 }
 
 QTableWidget, QTableView {

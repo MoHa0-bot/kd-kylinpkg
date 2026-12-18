@@ -7,6 +7,20 @@
 
 - 计划中：下载并发/断点续传、图形化 SSH 导入；过渡期结束后移除 tkinter 回退界面（`gui_tk.py`）。
 
+## [0.6.0] - 2026-12-18
+
+### 新增：双配色模式（暗黑 / 浅色，默认暗黑）
+
+- **PyQt5 界面**新增暗黑 / 浅色两套配色，**默认暗黑模式**：顶部右侧按钮 **“切换浅色 / 切换暗黑”** 与菜单栏 **外观 → 暗黑模式 / 浅色模式** 均可一键切换，当前选择写入 `QSettings("kylinpkg", "gui")` 的 `theme` 键，下次启动沿用；首次运行或没有保存记录时仍为暗黑。
+- 主题资源拆分：`kylinpkg/resources/styles/app-dark.qss`（默认）与 `app-light.qss`；`kylinpkg/gui/theme.py` 新增 `THEME_DARK` / `THEME_LIGHT` / `DEFAULT_THEME`、`normalize_theme`、`theme_label`、`current_theme`、`build_palette`、`load_saved_theme`、`save_theme` 等统一入口，切换时同步更新 QPalette（Fusion 自绘的复选框 / 单选框 / 下拉箭头 / 消息框 / 文件对话框等）与 QSS，未知主题名回退暗黑。
+- 暗黑配色覆盖主窗口、卡片、表格 / 表头、输入框、下拉弹出层、文本编辑与日志区、菜单栏 / 菜单、滚动条、进度条、工具提示、状态栏与主要 / 删除按钮的悬停、按下、禁用、选中状态；新增复选框与单选框自绘指示器（`resources/icons/checkbox-check.png`、`radio-dot.png`，QSS 通过 `@ICON_DIR@` 占位符替换为实际图标目录，不依赖 QtSvg）。
+- 旧的 tkinter 过渡回退界面（`gui_tk.py`）保持原样；双配色仅在 PyQt5 界面生效。
+- 版本号 0.5.0 → 0.6.0；`README.md`、`packaging/README.md`、`CONTRIBUTING.md` 同步双配色说明与主题开发约定，并重新生成 PDF 使用手册。
+
+### 测试
+
+- `tests/test_gui_qt_smoke.py` 新增 2 项：默认暗黑；主题名归一化 / 别名 / 非法回退；两套 QSS 与调色板内容、占位符替换及标记图存在；顶部按钮点击与「外观」菜单切换、动作勾选同步、状态栏提示；QSettings 持久化读写、无效值回退，以及测试 / 无头环境下不写入用户配置。
+
 ## [0.5.0] - 2026-12-18
 
 ### 新增：PyQt5 图形界面（tkinter 作为过渡期兜底）
@@ -351,7 +365,8 @@
 
 仓库地址：https://github.com/MoHa0-bot/kd-kylinpkg
 
-[Unreleased]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.3.10...v0.4.0

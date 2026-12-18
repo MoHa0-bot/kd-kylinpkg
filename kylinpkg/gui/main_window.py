@@ -21,6 +21,7 @@ from typing import Callable, Dict, List, Optional, Sequence
 from PyQt5.QtCore import QObject, QSettings, Qt, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
+    QActionGroup,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -71,7 +72,7 @@ from .logic import (
     arch_value,
     match_search,
 )
-from .theme import build_icon
+from . import theme as theme_mod
 from .widgets import (
     Card,
     DataTable,
@@ -111,10 +112,12 @@ class MainWindow(QMainWindow):
             os.environ.get("QT_QPA_PLATFORM") != "offscreen"
             and not os.environ.get("KYLINPKG_GUI_NO_SETTINGS")
         )
+        self._theme = theme_mod.current_theme()
+        self._theme_actions: Dict[str, object] = {}
 
         self.setWindowTitle("kylinpkg - 麒麟 deb 离线下载器")
         self.resize(1180, 840)
-        icon = build_icon()
+        icon = theme_mod.build_icon()
         if not icon.isNull():
             self.setWindowIcon(icon)
 
@@ -140,6 +143,10 @@ class MainWindow(QMainWindow):
         title.setObjectName("AppTitle")
         header.addWidget(title)
         header.addStretch(1)
+        self.theme_btn = QPushButton(self._theme_button_text())
+        self.theme_btn.clicked.connect(lambda _checked=False: self._toggle_theme())
+        header.addWidget(self.theme_btn)
+        self._sync_theme_controls()
         for text, callback in (
             ("刷新列表", self._refresh_if_idle),
             ("导入其他主机配置", self._bundle_import_dialog),
@@ -426,6 +433,19 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         action_quit = file_menu.addAction("退出")
         action_quit.triggered.connect(lambda _checked=False: self.close())
+        view_menu = menubar.addMenu("外观")
+        self._theme_group = QActionGroup(self)
+        self._theme_group.setExclusive(True)
+        self._theme_actions = {}
+        for mode in (theme_mod.THEME_DARK, theme_mod.THEME_LIGHT):
+            action = view_menu.addAction(theme_mod.theme_label(mode))
+            action.setCheckable(True)
+            action.setChecked(self._theme == mode)
+            action.triggered.connect(
+                lambda _checked=False, chosen=mode: self.set_theme(chosen)
+            )
+            self._theme_group.addAction(action)
+            self._theme_actions[mode] = action
         help_menu = menubar.addMenu("帮助")
         action_manual = help_menu.addAction("使用手册")
         action_manual.triggered.connect(lambda _checked=False: self._open_manual())
@@ -1482,6 +1502,56 @@ class MainWindow(QMainWindow):
             "已从本机导入 baseline：%s（已安装 %s 个包）"
             % (meta["name"], meta.get("installed_count", 0))
         )
+
+    # ------------------------------------------------------------ 配色主题
+    def _theme_button_text(self, mode: Optional[str] = None) -> str:
+        current = theme_mod.normalize_theme(
+            self._theme if mode is None else mode
+        )
+        if current == theme_mod.THEME_DARK:
+            return "切换浅色"
+        return "切换暗黑"
+
+    def _theme_button_tip(self, mode: Optional[str] = None) -> str:
+        current = theme_mod.normalize_theme(
+            self._theme if mode is None else mode
+        )
+        if current == theme_mod.THEME_DARK:
+            return "当前：暗黑模式，点击切换到浅色模式"
+        return "当前：浅色模式，点击切换到暗黑模式"
+
+    def _sync_theme_controls(self) -> None:
+        action_map = getattr(self, "_theme_actions", {})
+        for mode, action in action_map.items():
+            action.blockSignals(True)
+            try:
+                action.setChecked(mode == self._theme)
+            finally:
+                action.blockSignals(False)
+        button = getattr(self, "theme_btn", None)
+        if button is not None:
+            button.setText(self._theme_button_text())
+            button.setToolTip(self._theme_button_tip())
+
+    def _toggle_theme(self) -> None:
+        target = (
+            theme_mod.THEME_LIGHT
+            if self._theme == theme_mod.THEME_DARK
+            else theme_mod.THEME_DARK
+        )
+        self.set_theme(target)
+
+    def set_theme(self, mode: str) -> None:
+        chosen = theme_mod.normalize_theme(mode)
+        app = QApplication.instance()
+        if app is not None:
+            theme_mod.apply_theme(app, chosen)
+        self._theme = chosen
+        self._sync_theme_controls()
+        if self._settings_enabled:
+            theme_mod.save_theme(chosen)
+        if hasattr(self, "status_label"):
+            self._set_status("已切换到%s" % theme_mod.theme_label(chosen))
 
     # ------------------------------------------------------------ 窗口设置
     def _restore_settings(self) -> None:

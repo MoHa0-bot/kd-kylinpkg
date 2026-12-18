@@ -486,5 +486,139 @@ class QtGuiSmokeTest(unittest.TestCase):
                 _pump(app)
 
 
+    # ------------------------------------------------------------ 配色主题
+    def test_theme_switching_default_dark(self):
+        from PyQt5.QtGui import QPalette
+
+        from kylinpkg.gui import theme
+        from kylinpkg.gui.main_window import MainWindow
+
+        app = self.app
+        # 默认暗黑；显式不传参数时也使用当前（初始默认）主题
+        self.assertEqual(theme.DEFAULT_THEME, "dark")
+        self.assertEqual(theme.current_theme(), "dark")
+        theme.apply_theme(app)
+        self.assertEqual(theme.current_theme(), "dark")
+
+        dark_qss = theme.load_stylesheet("dark")
+        light_qss = theme.load_stylesheet("light")
+        self.assertIn("#11151b", dark_qss)
+        self.assertIn("#f3f5f9", light_qss)
+        self.assertNotEqual(dark_qss, light_qss)
+        # QSS 占位符替换为真实图标目录，复选框/单选框标记图存在
+        for qss in (dark_qss, light_qss):
+            self.assertNotIn("@ICON_DIR@", qss)
+            self.assertIn("checkbox-check.png", qss)
+            self.assertIn("radio-dot.png", qss)
+        self.assertTrue((theme._ICON_DIR / "checkbox-check.png").is_file())
+        self.assertTrue((theme._ICON_DIR / "radio-dot.png").is_file())
+        self.assertEqual(theme.normalize_theme("dark"), "dark")
+        self.assertEqual(theme.normalize_theme("light"), "light")
+        self.assertEqual(theme.normalize_theme("浅色模式"), "light")
+        self.assertEqual(theme.normalize_theme("未知主题"), "dark")
+        self.assertEqual(theme.normalize_theme(None), "dark")
+        self.assertEqual(theme.theme_label("dark"), "暗黑模式")
+        self.assertEqual(theme.theme_label("light"), "浅色模式")
+        self.assertEqual(
+            theme.build_palette("dark").color(QPalette.Window).name(), "#11151b"
+        )
+        self.assertEqual(
+            theme.build_palette("light").color(QPalette.Window).name(), "#f3f5f9"
+        )
+
+        with tempfile.TemporaryDirectory(prefix="kylinpkg-gui-test-") as tmp:
+            state = self._make_env(Path(tmp))
+            window = MainWindow(state)
+            try:
+                self.assertEqual(window._theme, "dark")
+                self.assertEqual(window.theme_btn.text(), "切换浅色")
+                menu_titles = [action.text() for action in window.menuBar().actions()]
+                self.assertIn("外观", menu_titles)
+                self.assertTrue(window._theme_actions["dark"].isChecked())
+                self.assertFalse(window._theme_actions["light"].isChecked())
+                self.assertEqual(
+                    app.palette().color(QPalette.Window).name(), "#11151b"
+                )
+                self.assertIn("#11151b", app.styleSheet())
+
+                # 顶部按钮切换：暗黑 → 浅色
+                window.theme_btn.click()
+                _pump(app)
+                self.assertEqual(window._theme, "light")
+                self.assertEqual(theme.current_theme(), "light")
+                self.assertEqual(window.theme_btn.text(), "切换暗黑")
+                self.assertTrue(window._theme_actions["light"].isChecked())
+                self.assertFalse(window._theme_actions["dark"].isChecked())
+                self.assertEqual(
+                    app.palette().color(QPalette.Window).name(), "#f3f5f9"
+                )
+                self.assertIn("#f3f5f9", app.styleSheet())
+                self.assertIn("已切换到浅色模式", window.status_text)
+                self._assert_no_ellipsis(window)
+
+                # 「外观」菜单动作切回暗黑
+                window._theme_actions["dark"].trigger()
+                _pump(app)
+                self.assertEqual(window._theme, "dark")
+                self.assertEqual(window.theme_btn.text(), "切换浅色")
+                self.assertTrue(window._theme_actions["dark"].isChecked())
+                self.assertEqual(
+                    app.palette().color(QPalette.Window).name(), "#11151b"
+                )
+                self.assertIn("已切换到暗黑模式", window.status_text)
+
+                # 未知主题名回退暗黑
+                window.set_theme("no-such-theme")
+                self.assertEqual(window._theme, "dark")
+                self.assertTrue(window._theme_actions["dark"].isChecked())
+            finally:
+                theme.apply_theme(app, "dark")
+                window.close()
+                _pump(app)
+
+    def test_theme_settings_persistence(self):
+        from kylinpkg.gui import theme
+
+        class FakeSettings:
+            store = {}
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def value(self, key, default=None):
+                return self.store.get(key, default)
+
+            def setValue(self, key, value):
+                self.store[key] = value
+
+            def sync(self):
+                pass
+
+        FakeSettings.store = {}
+        with unittest.mock.patch.object(theme, "QSettings", FakeSettings), \
+                unittest.mock.patch.dict(
+                    os.environ,
+                    {"KYLINPKG_GUI_NO_SETTINGS": "", "QT_QPA_PLATFORM": "xcb"},
+                ):
+            # 无保存记录时默认暗黑
+            self.assertEqual(theme.load_saved_theme(), "dark")
+            # 保存后可读回
+            self.assertEqual(theme.save_theme("light"), "light")
+            self.assertEqual(FakeSettings.store.get("theme"), "light")
+            self.assertEqual(theme.load_saved_theme(), "light")
+            # 非法值回退默认暗黑
+            FakeSettings.store["theme"] = "bogus"
+            self.assertEqual(theme.load_saved_theme(), "dark")
+        # 测试环境关闭设置持久化时不写入
+        with unittest.mock.patch.object(theme, "QSettings", FakeSettings), \
+                unittest.mock.patch.dict(
+                    os.environ, {"KYLINPKG_GUI_NO_SETTINGS": "1"}
+                ):
+            FakeSettings.store = {}
+            theme.save_theme("light")
+            self.assertEqual(FakeSettings.store, {})
+            self.assertEqual(theme.load_saved_theme(), "dark")
+
+
 if __name__ == "__main__":
     unittest.main()
