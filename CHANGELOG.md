@@ -5,7 +5,29 @@
 
 ## [Unreleased]
 
-- 计划中：下载并发/断点续传、图形化 SSH 导入。
+- 计划中：下载并发/断点续传、图形化 SSH 导入；过渡期结束后移除 tkinter 回退界面（`gui_tk.py`）。
+
+## [0.5.0] - 2026-12-18
+
+### 新增：PyQt5 图形界面（tkinter 作为过渡期兜底）
+
+- 图形界面默认改用 **PyQt5**，界面重做为浅色卡片风格：顶部标题与快捷操作按钮、源配置 / baseline 两张并排卡片（带搜索栏与表格）、两列下载参数网格、可拖动分隔的日志区、带进度条与状态目录提示的状态栏；QSS 主题集中在 `kylinpkg/resources/styles/app.qss`，中文字体自动回退，启用高 DPI 适配。
+- 代码拆分为 `kylinpkg/gui/` 包：`main_window.py`（主窗口、参数与后台任务）、`theme.py`（QSS 与图标）、`widgets.py`（Card / DataTable / LogView / BaseDialog / 文件选择与剪贴板工具）、`logic.py`（不依赖 Qt 的纯逻辑：自动命名、搜索匹配、摘要行等）、`dialogs/`（导入源配置、导入 baseline、baseline 查看器、预设、源配置编辑器、收集包导入、版本选择、任务记录、架构选择）。
+- 原有功能全部对齐：预设创建、源配置编辑（配置名称 / 目标架构 / 隔离缓存、文件编辑与右键复制粘贴、只读 keyring）、baseline 查看器的实时搜索与复制/导出、收集包与 sosreport 导入（文件/目录选择默认打开用户桌面）、版本多选、任务记录（重新下载 / 应用到当前参数 / 删除）、清缓存、使用手册与关于。
+- 后台解析 / 下载保留原 `CancelToken` 中断语义，改由工作线程通过 QObject 信号回主线程更新日志与状态，忙碌时按钮置灰、可点“中断”，与原实现一致。
+- 旧 tkinter 实现保留为 `kylinpkg/gui_tk.py`：`kylinpkg-gui` 优先启动 PyQt5，导入失败时自动回退 tkinter；`--tk` 或环境变量 `KYLINPKG_GUI_TOOLKIT=tk` 可强制使用旧界面，计划下个版本移除。
+- 打包与配置：deb `Depends` 增加 `python3-pyqt5`（过渡期保留 `python3-tk`），`pyproject.toml` 增加 `[project.optional-dependencies] gui = ["PyQt5>=5.14"]` 并把 QSS 纳入 package-data，CI / Release workflow 安装 `python3-pyqt5`。
+- 窗口 WM_CLASS 在 Qt 下验证为 `Kylinpkg`，与 `.desktop` 的 `StartupWMClass=Kylinpkg` 保持一致。
+- 紧凑布局：窗口最小高度按布局真实最小高度计算（约 687px），并收紧表格 / 日志区最小高度与内边距、源/基线表格名称列自适应宽度，修复在小屏或缩放后窗口被压扁时卡片内表格与按钮重叠、出现横向滚动条的问题；恢复上次分隔位置时也会钳制到合法范围。
+
+### 测试
+
+- 新增 `tests/test_gui_qt_smoke.py`（无显示环境自动使用 `QT_QPA_PLATFORM=offscreen`）：主窗口列表与搜索、下拉框保留全量选项、参数联动、按钮文案无省略号、“更多”菜单、中断与回调任务、清理缓存、全部对话框可构建、收集包默认桌面目录、baseline 查看器过滤、版本多选加入、最小窗口尺寸下卡片不重叠且无横向滚动条；源配置编辑器复制/只读 keyring/改名/改架构；日志区只读复制。
+- 原 tkinter 冒烟测试迁移为 `tests/test_gui_tk_smoke.py`，导入改为 `kylinpkg.gui_tk`，继续覆盖回退界面。
+
+### 变更
+
+- 版本号 0.4.1 → 0.5.0；`README.md`、`packaging/README.md`、`CONTRIBUTING.md` 同步 PyQt5 界面说明、依赖与测试方式，并重新生成 PDF 使用手册。
 
 ## [0.4.1] - 2026-11-27
 
@@ -329,7 +351,8 @@
 
 仓库地址：https://github.com/MoHa0-bot/kd-kylinpkg
 
-[Unreleased]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.3.10...v0.4.0
 [0.3.10]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.3.8...v0.3.10

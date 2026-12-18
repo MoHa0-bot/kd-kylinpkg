@@ -30,12 +30,18 @@ kylinpkg = "kylinpkg.cli:main"
 [project.gui-scripts]
 kylinpkg-gui = "kylinpkg.gui:main"
 
+[project.optional-dependencies]
+# 图形界面默认使用 PyQt5（麒麟 V10 自带 python3-pyqt5 5.14 / Qt 5.12）；
+# CLI 与核心逻辑仍保持纯标准库。缺少 PyQt5 时 GUI 自动回退 tkinter。
+gui = ["PyQt5>=5.14"]
+
 [tool.setuptools]
-packages = ["kylinpkg"]
+packages = ["kylinpkg", "kylinpkg.gui", "kylinpkg.gui.dialogs"]
 
 [tool.setuptools.package-data]
 kylinpkg = [
   "resources/icons/*.png",
+  "resources/styles/*.qss",
   "resources/baselines/*/status.gz",
   "resources/baselines/*/meta.json",
 ]

@@ -3,7 +3,7 @@
 ## 目录结构
 
 ```
-kylinpkg/             # Python 源码（CLI、GUI、apt 隔离 root、下载器等）
+kylinpkg/             # Python 源码（CLI、gui/ PyQt5 界面、gui_tk.py 回退界面、apt 隔离 root、下载器等）
 bin/                  # 源码树入口：kylinpkg、kylinpkg-gui
 collector/            # 在原始主机运行的收集脚本
 docs/                 # 麒麟软件源汇总原始文档
@@ -85,7 +85,9 @@ KYLINPKG_NET_TESTS=1 python3 -m unittest tests.test_integration -v
 
 ## 代码约定
 
-- Python 3.8 兼容，优先标准库，不引入运行时第三方依赖；
+- Python 3.8 兼容，优先标准库，不引入运行时第三方依赖；唯一例外是图形界面：`kylinpkg/gui/` 使用 PyQt5（系统包 `python3-pyqt5`，麒麟 V10 为 5.14 / Qt 5.12，只用 ≤5.12 API，不依赖 QtSvg 等附加模块）。CLI 与核心逻辑仍保持纯标准库；
+- 旧 tkinter 实现保留在 `kylinpkg/gui_tk.py`（过渡期兜底，`kylinpkg-gui` 在缺少 PyQt5 时自动回退，`--tk` / `KYLINPKG_GUI_TOOLKIT=tk` 强制使用）；修改 GUI 功能需同时考虑回退入口，移除此文件前保持其冒烟测试通过；
+- GUI 独立逻辑（自动命名、参数整理、摘要行等）放 `kylinpkg/gui/logic.py`，不依赖 Qt 便于单测；Qt 冒烟测试用 `QT_QPA_PLATFORM=offscreen` 可无头运行；
 - apt 操作必须走隔离 `AptRoot`，不要直接调用系统 `/etc/apt`；
 - 下载相关代码必须保留 hash 校验、取消令牌和部分下载标记；
 - GUI 文案不加省略号，按钮尽量单行；

@@ -57,8 +57,8 @@ chmod 755 \
 ln -s /opt/kylinpkg/bin/kylinpkg "$STAGE/usr/bin/kylinpkg"
 ln -s /opt/kylinpkg/bin/kylinpkg-gui "$STAGE/usr/bin/kylinpkg-gui"
 
-# 桌面文件与图标（SVG 供应用菜单使用；PNG 供 tkinter 窗口/任务栏
-# 通过 iconphoto 加载，并补充 hicolor 位图尺寸）
+# 桌面文件与图标（SVG 供应用菜单使用；PNG 供 PyQt5/tkinter 窗口与
+# 任务栏加载，并补充 hicolor 位图尺寸）
 install -m 644 "$PROJECT_DIR/packaging/kylinpkg.desktop" \
     "$STAGE/usr/share/applications/kylinpkg.desktop"
 install -m 644 "$PROJECT_DIR/packaging/kylinpkg.svg" \
@@ -87,7 +87,7 @@ Architecture: ${ARCH}
 Maintainer: mohao <mohao@users.noreply.github.com>
 Installed-Size: ${INSTALLED_SIZE}
 Homepage: https://github.com/MoHa0-bot/kd-kylinpkg
-Depends: python3 (>= 3.8), python3-tk, apt, apt-utils, dpkg
+Depends: python3 (>= 3.8), python3-pyqt5, python3-tk, apt, apt-utils, dpkg
 Recommends: ca-certificates, openssh-client
 Section: admin
 Priority: optional
@@ -96,9 +96,10 @@ Description: Kylin deb offline package downloader
  apt source profiles and architectures using an isolated apt root,
  without modifying the host's /etc/apt or /var/lib/dpkg.
  .
- Features: tkinter GUI, offline apt repository generation, bundle
- import from original hosts, built-in source presets, exact version
- selection, dependency on/off, cache cleanup and cancellable tasks.
+ Features: PyQt5 GUI (tkinter fallback), offline apt repository
+ generation, bundle import from original hosts, built-in source
+ presets, exact version selection, dependency on/off, cache cleanup
+ and cancellable tasks.
 EOF
 
 cat > "$STAGE/DEBIAN/postinst" <<'EOF'

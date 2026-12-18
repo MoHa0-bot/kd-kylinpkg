@@ -5,14 +5,14 @@ cd kd-kylinpkg   # 仓库根目录
 ./packaging/build-deb.sh
 ```
 
-输出：`dist/kylinpkg_0.4.1_all.deb`
+输出：`dist/kylinpkg_0.5.0_all.deb`
 
 安装：
 
 ```bash
-sudo apt install ./dist/kylinpkg_0.4.1_all.deb
+sudo apt install ./dist/kylinpkg_0.5.0_all.deb
 # 或
-sudo dpkg -i ./dist/kylinpkg_0.4.1_all.deb
+sudo dpkg -i ./dist/kylinpkg_0.5.0_all.deb
 sudo apt -f install
 ```
 
@@ -38,6 +38,7 @@ sudo apt remove kylinpkg
 
 依赖说明：
 
-- `python3`、`python3-tk`：程序与图形界面；
+- `python3`、`python3-pyqt5`：程序与 PyQt5 图形界面（麒麟 V10 自带 5.14 / Qt 5.12）；
+- `python3-tk`：过渡期保留，缺少 PyQt5 时回退旧版 tkinter 界面（`kylinpkg-gui --tk` 可强制使用）；
 - `apt`、`apt-utils`、`dpkg`：隔离 apt root、`apt-ftparchive`；
 - `ca-certificates`、`openssh-client` 为 Recommends。

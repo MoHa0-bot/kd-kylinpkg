@@ -20,8 +20,8 @@ except Exception as exc:  # noqa: BLE001 - 可选依赖
 _HAVE_DISPLAY = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
-@unittest.skipUnless(tk is not None and _HAVE_DISPLAY, "需要 tkinter 与图形显示")
-class GuiSmokeTest(unittest.TestCase):
+@unittest.skipUnless(tk is not None and _HAVE_DISPLAY, "需要 tkinter（回退界面）与图形显示")
+class GuiTkSmokeTest(unittest.TestCase):
     def _walk_widgets(self, widget):
         yield widget
         for child in widget.winfo_children():
@@ -35,8 +35,8 @@ class GuiSmokeTest(unittest.TestCase):
     def test_create_and_select(self):
         from kylinpkg import baseline, profile
         from kylinpkg.config import State
-        from kylinpkg.gui import FULL_LABEL, App
-        import kylinpkg.gui as gui_module
+        from kylinpkg.gui_tk import FULL_LABEL, App
+        import kylinpkg.gui_tk as gui_module
         from kylinpkg.util import CancelToken, run
 
         with tempfile.TemporaryDirectory(prefix="kylinpkg-gui-test-") as tmp:
@@ -326,8 +326,8 @@ class GuiSmokeTest(unittest.TestCase):
         """「查看/编辑 apt 源配置」：内容可复制、可改名、可改架构。"""
         from kylinpkg import profile
         from kylinpkg.config import State
-        from kylinpkg.gui import App
-        import kylinpkg.gui as gui_module
+        from kylinpkg.gui_tk import App
+        import kylinpkg.gui_tk as gui_module
 
         with tempfile.TemporaryDirectory(prefix="kylinpkg-gui-test-") as tmp:
             root_dir = Path(tmp)
@@ -407,7 +407,7 @@ class GuiSmokeTest(unittest.TestCase):
     def test_log_text_copyable(self):
         """只读日志区在 disabled 状态下仍可选中并复制（右键菜单 / Ctrl+C）。"""
         from kylinpkg.config import State
-        from kylinpkg.gui import App
+        from kylinpkg.gui_tk import App
 
         with tempfile.TemporaryDirectory(prefix="kylinpkg-gui-test-") as tmp:
             state = State(Path(tmp) / "state").ensure()
@@ -434,7 +434,7 @@ class GuiSmokeTest(unittest.TestCase):
                 )
 
                 # 全选辅助函数可选中全部内容
-                from kylinpkg import gui as gui_module
+                from kylinpkg import gui_tk as gui_module
 
                 gui_module._select_all(app.log_text)
                 self.assertTrue(app.log_text.tag_ranges("sel"))

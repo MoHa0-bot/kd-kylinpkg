@@ -15,7 +15,7 @@ try:
 except ImportError as exc:
     sys.stderr.write(
         "无法加载图形界面：%s\n"
-        "如果缺少 tkinter，请安装 python3-tk（或发行版对应的包）。\n" % exc
+        "需要 PyQt5（python3-pyqt5）或 tkinter（python3-tk），请安装对应系统包。\n" % exc
     )
     sys.exit(1)
 

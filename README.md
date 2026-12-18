@@ -4,7 +4,7 @@
 
 核心特点：所有 apt 操作都在隔离的 `Dir` 里进行，**不会修改本机的 `/etc/apt`、`/var/lib/dpkg`、`/var/lib/apt`**。
 
-当前版本：**0.4.1**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
+当前版本：**0.5.0**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
 
 ## apt 到底依赖哪些信息
 
@@ -57,14 +57,14 @@ cd kd-kylinpkg
 从 [Releases](https://github.com/MoHa0-bot/kd-kylinpkg/releases) 下载最新 deb 直接安装：
 
 ```bash
-sudo dpkg -i ./kylinpkg_0.4.1_all.deb
+sudo dpkg -i ./kylinpkg_0.5.0_all.deb
 ```
 
 也可以在源码目录自行构建（产物在 `dist/`，不进版本库）：
 
 ```bash
 ./packaging/build-deb.sh
-sudo dpkg -i ./kylinpkg_0.4.1_all.deb
+sudo dpkg -i ./kylinpkg_0.5.0_all.deb
 ```
 
 安装后的路径：
@@ -92,6 +92,8 @@ sudo dpkg -i ./kylinpkg_0.4.1_all.deb
 
 GUI 与 CLI 共用同一个状态目录（默认 `~/.local/share/kylinpkg`），在 GUI 里导入的 profile/baseline 可以直接被命令行使用，反之亦然。
 
+界面使用 **PyQt5** 实现（浅色卡片风格、可拖动分隔的日志区、高 DPI 适配）：顶部是标题与快捷操作，中部并排显示源配置与基线的搜索/列表卡片，下方是下载参数与日志。旧的 tkinter 界面保留为过渡期兜底（`kylinpkg/gui_tk.py`）：缺少 PyQt5 时自动回退，也可以加 `--tk` 或设置环境变量 `KYLINPKG_GUI_TOOLKIT=tk` 强制使用。
+
 界面分三块（顶部另有 **“导入其他主机配置”**、**“任务记录”** 和 **“清理缓存”** 按钮）：
 
 菜单栏的 **帮助 → 使用手册** 会用系统默认程序打开 PDF 版使用手册（`docs/kylinpkg-manual.pdf`，随 deb 一起安装到 `/opt/kylinpkg/docs/`）。
@@ -106,7 +108,7 @@ GUI 与 CLI 共用同一个状态目录（默认 `~/.local/share/kylinpkg`），
 
 **架构是下拉选择**：`amd64`、`arm64`、`mips64el`、`loongarch64`、`i386`，以及 `amd64,i386` 组合。已有的 profile 若带其他架构，选中时会动态显示，但默认选项只保留上述几个。
 
-解析/下载在后台线程执行，界面不会卡住；日志区会显示 apt 的解析结果、下载结果和警告。任务运行时旁边会出现 **“中断”** 按钮：点击会终止正在运行的 apt 及其子进程，不会修改本机；已下载的部分文件会保留，下次可继续/重试。命令行下按 `Ctrl+C` 也会中断当前 apt 子进程。图形界面需要 `python3-tk`（麒麟一般已自带）；没有图形环境时请使用 CLI。
+解析/下载在后台线程执行，界面不会卡住；日志区会显示 apt 的解析结果、下载结果和警告。任务运行时旁边会出现 **“中断”** 按钮：点击会终止正在运行的 apt 及其子进程，不会修改本机；已下载的部分文件会保留，下次可继续/重试。命令行下按 `Ctrl+C` 也会中断当前 apt 子进程。图形界面默认需要 `python3-pyqt5`（麒麟 V10 一般已自带 5.14 / Qt 5.12）；缺少 PyQt5 时回退到 `python3-tk` 的旧界面；没有图形环境时请使用 CLI。
 
 安装 deb 后会自动出现在开始菜单；源码运行时直接用 `./bin/kylinpkg-gui`。桌面文件源码在 `packaging/kylinpkg.desktop`，安装后位于 `/usr/share/applications/kylinpkg.desktop`。
 
@@ -641,12 +643,14 @@ sudo apt install zlib1g
 ## 测试
 
 ```bash
-# 单元测试（不联网；有 DISPLAY 时会顺带做 GUI 冒烟测试）
+# 单元测试（不联网；Qt GUI 冒烟测试用 offscreen 无头运行，tkinter 回退测试需 DISPLAY）
 # test_bundle 会实际运行 collector 并导入临时状态；
 # test_versions 用本地双版本 deb 仓库验证版本查询、多版本合并和离线源回读；
 # test_no_deps 验证“仅当前包”与完整依赖两种模式；
 # test_baseline_query 验证基线包记录查询、过滤、内置回退与 CLI 输出；
 # test_cache 验证缓存清理不会动 profile/baseline
+# test_gui_qt_smoke 验证 PyQt5 主窗口/对话框/复制/改名改架构（无显示环境自动 offscreen）
+# test_gui_tk_smoke 验证 tkinter 回退界面（需 DISPLAY）
 python3 -m unittest discover -s tests -v
 
 # 联网集成测试：arm64 全量闭包、下载、离线源回灌、增量零下载、宿主未被修改

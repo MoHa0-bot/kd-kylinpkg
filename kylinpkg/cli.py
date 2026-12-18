@@ -917,7 +917,7 @@ def cmd_gui(args, state: State) -> int:
         from .gui import run_gui
     except ImportError as exc:
         raise KylinPkgError(
-            "图形界面需要 tkinter；Debian/Ubuntu 系可安装 python3-tk（%s）" % exc
+            "图形界面需要 PyQt5 或 tkinter；Debian/Ubuntu 系可安装 python3-pyqt5、python3-tk（%s）" % exc
         ) from exc
     try:
         run_gui(state)
