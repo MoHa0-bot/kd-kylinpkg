@@ -644,6 +644,24 @@ def cmd_resolve(args, state: State) -> int:
     return 0
 
 
+def cmd_search(args, state: State) -> int:
+    meta = profile_mod.load_profile(state, args.profile)
+    data = resolver.search_packages(
+        state, args.profile, args.keyword,
+        architectures=_archs_for(state, args, meta),
+        baseline_name=_baseline_for_with_state(args, state, meta),
+        limit=args.limit, no_update=args.no_update,
+    )
+    if args.json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    else:
+        for package in data["packages"]:
+            print(package)
+        print("匹配 %d 个包，显示 %d 个" % (data["total"], len(data["packages"])),
+              file=sys.stderr)
+    return 0
+
+
 def cmd_versions(args, state: State) -> int:
     meta = profile_mod.load_profile(state, args.profile)
     baseline = _baseline_for_with_state(args, state, meta)
@@ -1213,6 +1231,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_update.add_argument("-a", "--arch")
     p_update.add_argument("--force", action="store_true", help="清空已有索引后重新下载")
     p_update.set_defaults(func=cmd_update)
+
+    p_search = sub.add_parser("search", help="按包名模糊搜索隔离 apt 索引")
+    p_search.add_argument("-p", "--profile", required=True)
+    p_search.add_argument("-a", "--arch")
+    p_search.add_argument("--full", action="store_true", help="使用空基线")
+    p_search.add_argument("--baseline", help="临时指定 baseline")
+    p_search.add_argument("--no-update", action="store_true", help="仅使用已有隔离索引")
+    p_search.add_argument("--limit", type=int, default=100, help="显示上限，0 表示全部")
+    p_search.add_argument("--json", action="store_true")
+    p_search.add_argument("keyword", help="包名中的任意字面子串")
+    p_search.set_defaults(func=cmd_search)
 
     p_versions = sub.add_parser("versions", help="查看软件包所有可用版本（apt policy）")
     p_versions.add_argument("-p", "--profile", required=True)

@@ -596,6 +596,7 @@ class App:
         ttk.Entry(row2, textvariable=self.packages_var).pack(
             side="left", fill="x", expand=True, padx=(0, 8)
         )
+        self._add_action_button(row2, "搜索包名", self._search_packages)
         self._add_action_button(row2, "选择版本", self._open_version_picker)
         self._add_action_button(row2, "解析计划", self._on_resolve)
         download_button = ttk.Button(
@@ -2752,6 +2753,59 @@ class App:
             )
             return totals
         return resolver.plan_totals(plans)
+
+    def _search_packages(self) -> None:
+        profile_name = self._current_profile()
+        if not profile_name:
+            messagebox.showinfo("提示", "请先选择 apt 源配置", parent=self.root)
+            return
+        keyword = simpledialog.askstring("搜索软件包", "包名关键字：", parent=self.root)
+        if not keyword or not keyword.strip():
+            return
+        try:
+            archs = self._current_archs()
+        except KylinPkgError as exc:
+            messagebox.showerror("参数错误", str(exc), parent=self.root)
+            return
+        baseline = self._current_baseline()
+        token = CancelToken()
+
+        def work():
+            return resolver.search_packages(
+                self.state, profile_name, keyword, architectures=archs,
+                baseline_name=baseline, cancel=token, limit=500,
+            )
+
+        self._start_task(work, "搜索包名", token=token, on_success=self._show_package_search)
+
+    def _show_package_search(self, data: Dict[str, object]) -> None:
+        packages = list(data.get("packages") or [])
+        if not packages:
+            messagebox.showinfo("提示", "没有匹配的软件包", parent=self.root)
+            return
+        win = tk.Toplevel(self.root)
+        win.title("搜索软件包")
+        win.transient(self.root)
+        ttk.Label(win, text="匹配 %d 个，显示 %d 个。按 Ctrl/Shift 多选。"
+                  % (data["total"], len(packages))).pack(padx=12, pady=8)
+        box = tk.Listbox(win, selectmode=tk.EXTENDED, width=60, height=18,
+                         exportselection=False)
+        box.pack(fill="both", expand=True, padx=12)
+        for name in packages:
+            box.insert(tk.END, name)
+
+        def add_selected():
+            current = [p for p in re.split(r"[\s,，]+", self.packages_var.get()) if p]
+            for index in box.curselection():
+                name = packages[index]
+                if name not in current:
+                    current.append(name)
+            self.packages_var.set(" ".join(current))
+            win.destroy()
+
+        ttk.Button(win, text="加入软件包列表", command=add_selected).pack(pady=8)
+        win.grab_set()
+        self.root.wait_window(win)
 
     def _open_version_picker(self) -> None:
         profile_name = self._current_profile()

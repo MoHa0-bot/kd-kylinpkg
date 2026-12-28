@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -59,6 +60,7 @@ from .dialogs.baseline_import import BaselineImportDialog
 from .dialogs.baseline_viewer import BaselineViewerDialog
 from .dialogs.bundle_import import BundleImportDialog
 from .dialogs.history import HistoryDialog
+from .dialogs.package_search import PackageSearchDialog
 from .dialogs.preset import PresetDialog
 from .dialogs.profile_editor import ProfileEditorDialog
 from .dialogs.profile_import import ProfileImportDialog
@@ -322,6 +324,10 @@ class MainWindow(QMainWindow):
             "包名，空格或逗号分隔；可用 包名=版本 指定版本"
         )
         pkg_row.addWidget(self.packages_edit, 1)
+        self.search_btn = QPushButton("搜索包名")
+        self.search_btn.clicked.connect(lambda: self._search_packages())
+        pkg_row.addWidget(self.search_btn)
+        self._action_widgets.append(self.search_btn)
         self.version_btn = QPushButton("选择版本")
         self.version_btn.clicked.connect(lambda: self._open_version_picker())
         pkg_row.addWidget(self.version_btn)
@@ -1190,6 +1196,42 @@ class MainWindow(QMainWindow):
             return text
 
         self._start_task(work, "下载", token=token)
+
+    def _search_packages(self) -> None:
+        profile_name = self._current_profile()
+        if not profile_name:
+            widgets_mod.show_info(self, "提示", "请先选择 apt 源配置")
+            return
+        keyword, ok = QInputDialog.getText(self, "搜索软件包", "包名关键字：")
+        if not ok or not keyword.strip():
+            return
+        try:
+            archs = self._current_archs()
+        except KylinPkgError as exc:
+            widgets_mod.show_error(self, "参数错误", str(exc))
+            return
+        baseline = self._current_baseline()
+        token = CancelToken()
+
+        def work():
+            return resolver.search_packages(
+                self.state, profile_name, keyword, architectures=archs,
+                baseline_name=baseline, cancel=token, limit=500,
+            )
+
+        self._start_task(work, "搜索包名", token=token, on_success=self._show_package_search)
+
+    def _show_package_search(self, data: Dict[str, object]) -> None:
+        if not data.get("packages"):
+            widgets_mod.show_info(self, "提示", "没有匹配的软件包")
+            return
+        dialog = PackageSearchDialog(self, data)
+        if dialog.exec_():
+            current = [p for p in re.split(r"[\s,，]+", self.packages_edit.text()) if p]
+            for name in dialog.selected_packages():
+                if name not in current:
+                    current.append(name)
+            self.packages_edit.setText(" ".join(current))
 
     # ------------------------------------------------------------ 版本选择
     def _open_version_picker(self) -> None:

@@ -4,7 +4,7 @@
 
 核心特点：所有 apt 操作都在隔离的 `Dir` 里进行，**不会修改本机的 `/etc/apt`、`/var/lib/dpkg`、`/var/lib/apt`**。
 
-当前版本：**0.6.0**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
+当前版本：**0.7.0**。版本记录见 [CHANGELOG.md](CHANGELOG.md)，开发/测试/发布流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；PDF 版使用手册见 [docs/kylinpkg-manual.pdf](docs/kylinpkg-manual.pdf) （由 `packaging/build-doc-pdf.py` 从本文件生成，GUI“帮助”菜单可直接打开）。
 
 ## apt 到底依赖哪些信息
 
@@ -57,14 +57,14 @@ cd kd-kylinpkg
 从 [Releases](https://github.com/MoHa0-bot/kd-kylinpkg/releases) 下载最新 deb 直接安装：
 
 ```bash
-sudo dpkg -i ./kylinpkg_0.6.0_all.deb
+sudo dpkg -i ./kylinpkg_0.7.0_all.deb
 ```
 
 也可以在源码目录自行构建（产物在 `dist/`，不进版本库）：
 
 ```bash
 ./packaging/build-deb.sh
-sudo dpkg -i ./kylinpkg_0.6.0_all.deb
+sudo dpkg -i ./kylinpkg_0.7.0_all.deb
 ```
 
 安装后的路径：
@@ -459,6 +459,18 @@ GUI：无需额外操作，baseline 列表里直接就有这 12 条。配合同�
 ./bin/kylinpkg profile bind sp1-2503-x86 --baseline sp1-2503-default
 ./bin/kylinpkg profile bind sp1-2503-x86 --baseline empty   # 解除绑定，回到全量闭包
 ```
+
+## 按包名模糊搜索
+
+使用所选 profile 的隔离 apt 索引搜索包名，效果类似 `apt list | grep` 的字面子串筛选。搜索不区分大小写，`+`、`.` 等字符按字面匹配。
+
+```bash
+./bin/kylinpkg search -p sp1-2503 zlib
+./bin/kylinpkg search -p sp1-2503 -a arm64 --limit 0 --json zlib
+./bin/kylinpkg search -p sp1-2503 --no-update zlib
+```
+
+默认按需更新隔离索引，最多显示 100 个包名。`--limit 0` 显示全部，`--no-update` 仅使用已有索引，索引缺失或源配置变化时会报错。GUI 中点击软件包输入框旁的 **搜索包名**，输入关键字后可多选并加入下载列表。搜索仅匹配包名，不搜索描述。
 
 ## 选择版本与多版本下载
 

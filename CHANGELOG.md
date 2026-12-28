@@ -7,6 +7,14 @@
 
 - 计划中：下载并发/断点续传、图形化 SSH 导入；过渡期结束后移除 tkinter 回退界面（`gui_tk.py`）。
 
+## [0.7.0] - 2026-12-28
+
+### 新增
+
+- CLI 新增 `search -p <profile> <关键字>`，在隔离 apt 索引中按包名字面子串搜索，支持架构、结果上限、JSON 和仅使用缓存索引。
+- PyQt5 与 tkinter 界面新增「搜索包名」，可多选结果加入下载列表。
+- 增加本地 apt 索引与搜索过滤测试，更新使用手册。
+
 ## [0.6.0] - 2026-12-18
 
 ### 新增：双配色模式（暗黑 / 浅色，默认暗黑）
@@ -365,7 +373,8 @@
 
 仓库地址：https://github.com/MoHa0-bot/kd-kylinpkg
 
-[Unreleased]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/MoHa0-bot/kd-kylinpkg/compare/v0.4.0...v0.4.1

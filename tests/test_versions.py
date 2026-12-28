@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 mohao
 import gzip
+import json
+import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -137,6 +141,26 @@ class MultiVersionTest(unittest.TestCase):
         plans = resolver.resolve_specs(self.state, "p", ["hello-versions=1.0"])
         self.assertEqual(len(plans), 1)
         self.assertEqual(plans[0].requested, ["hello-versions=1.0"])
+
+    def test_search_is_substring_and_uses_isolated_index(self):
+        result = resolver.search_packages(self.state, "p", "VERSIONS")
+        self.assertEqual(result["packages"], ["hello-versions"])
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(
+            resolver.search_packages(self.state, "p", "hello.*", no_update=True)["packages"],
+            [],
+        )
+        self.assertEqual(
+            resolver.search_packages(self.state, "p", "hello", limit=0,
+                                     no_update=True)["packages"],
+            ["hello-versions"],
+        )
+        env = dict(os.environ, KYLINPKG_HOME=str(self.state.root))
+        output = subprocess.check_output(
+            [sys.executable, "-m", "kylinpkg.cli", "search", "-p", "p",
+             "--no-update", "--json", "versions"], env=env, text=True,
+        )
+        self.assertEqual(json.loads(output)["packages"], ["hello-versions"])
 
 
 if __name__ == "__main__":

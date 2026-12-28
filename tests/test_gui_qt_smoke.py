@@ -91,6 +91,18 @@ class QtGuiSmokeTest(unittest.TestCase):
         return state
 
     # ------------------------------------------------------------ 主窗口
+    def test_package_search_dialog(self):
+        from kylinpkg.gui.dialogs.package_search import PackageSearchDialog
+
+        dialog = PackageSearchDialog(None, {
+            "keyword": "lib", "total": 2, "packages": ["liba", "libb"],
+        })
+        try:
+            self.assertEqual(dialog.packages, ["liba", "libb"])
+            self.assertEqual(dialog.selected_packages(), [])
+        finally:
+            dialog.close()
+
     def test_layout_minimum_size_fits_without_overlap(self):
         """窗口缩到最小时，卡片内控件不能重叠、也不应出现横向滚动条。"""
         from kylinpkg.gui.main_window import MainWindow

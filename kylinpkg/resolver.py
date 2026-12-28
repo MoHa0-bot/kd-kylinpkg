@@ -114,6 +114,41 @@ _POLICY_VERSION_RE = re.compile(r"^(?:\*\*\*\s+)?(\S+)\s+(-?\d+)\s*$")
 _POLICY_SOURCE_RE = re.compile(r"^(-?\d+)\s+(\S+)(?:\s+(.*))?$")
 
 
+def search_packages(
+    state: State,
+    profile_name: str,
+    keyword: str,
+    architectures: Optional[Sequence[str]] = None,
+    baseline_name: Optional[str] = None,
+    cancel: Optional[CancelToken] = None,
+    limit: int = 100,
+    no_update: bool = False,
+) -> Dict[str, object]:
+    """在隔离索引的包名中进行不区分大小写的字面子串搜索。"""
+    keyword = keyword.strip()
+    if not keyword:
+        raise KylinPkgError("搜索关键字不能为空")
+    if limit < 0:
+        raise KylinPkgError("搜索条数不能为负数")
+    root = AptRoot(state, profile_name, architectures, baseline_name, cancel=cancel)
+    root.update(no_update=no_update)
+    output = root.run_tool("apt-cache", ["pkgnames"], timeout=180,
+                           env_extra={"LC_ALL": "C"})
+    if cancel is not None:
+        cancel.check()
+    # run_tool 同时返回 stderr，忽略警告行与非包名内容。
+    names = sorted({
+        line.strip() for line in output.splitlines()
+        if re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", line.strip())
+        and keyword.lower() in line.strip().lower()
+    })
+    return {
+        "keyword": keyword,
+        "total": len(names),
+        "packages": names[:limit] if limit else names,
+    }
+
+
 def parse_policy_output(output: str, package: str) -> Dict[str, object]:
     installed: Optional[str] = None
     candidate: Optional[str] = None
